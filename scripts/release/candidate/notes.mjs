@@ -3,6 +3,9 @@ import { command, repoApi, source, writeAsset, releaseById } from '../core/githu
 import { directory } from '../core/context.mjs'
 
 export function captureNotes(candidate, ref, prNumber) {
+  if (candidate.branch === 'main') {
+    assert(!prNumber && (!ref || ref === candidate.sourceRevision), 'Trunk notes must come from the selected commit')
+  }
   if (!ref && prNumber) {
     const pr = repoApi(`pulls/${prNumber}`)
     assert(

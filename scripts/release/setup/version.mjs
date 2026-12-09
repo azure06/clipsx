@@ -67,9 +67,10 @@ export function versionUpdates(root, version, subjects) {
 }
 
 export function prepareVersion(version) {
+  const branch = command('git', ['branch', '--show-current']).trim()
   assert(
-    command('git', ['branch', '--show-current']).trim() === 'develop',
-    'Prepare ordinary releases on develop'
+    branch && branch !== 'main',
+    'Create a short-lived branch from main and open a version PR'
   )
   assert(
     !command('git', ['diff', '--name-only', 'HEAD', '--', ...versionFiles]).trim(),
@@ -87,6 +88,6 @@ export function prepareVersion(version) {
   const files = versionUpdates(process.cwd(), version, subjects)
   for (const [path, content] of Object.entries(files)) writeFileSync(path, content)
   console.log(
-    `Prepared ${version} on develop. Review the generated release notes and version diff, run relevant checks, then create release/${version}. No build or workflow was started.`
+    `Prepared ${version} on ${branch}. Review the version and notes, then open an ordinary PR into main.`
   )
 }

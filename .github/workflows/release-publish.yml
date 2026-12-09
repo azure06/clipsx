@@ -1,13 +1,18 @@
 name: Publish certified release
-run-name: 'Publish release PR #${{ inputs.pr_number || github.event.pull_request.number }}'
+run-name: Publish candidate ${{ inputs.candidate_id }}
 on:
-  pull_request:
-    branches: [main]
-    types: [closed]
+  workflow_call:
+    inputs:
+      candidate_id:
+        required: true
+        type: string
+    secrets:
+      SENTRY_AUTH_TOKEN:
+        required: false
   workflow_dispatch:
     inputs:
-      pr_number:
-        description: Merged release PR number for a publication or verification retry
+      candidate_id:
+        description: Exact finalized candidate ID for publication retry
         required: true
         type: string
 env:
@@ -22,9 +27,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -49,8 +52,8 @@ jobs:
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_PR_NUMBER: ${{ inputs.pr_number }}
-        run: node scripts/release/pipeline.mjs publish
+          CANDIDATE_ID: ${{ inputs.candidate_id }}
+        run: node scripts/release/pipeline.mjs publish-trunk "$CANDIDATE_ID"
   sentry-release:
     needs: publish
     runs-on: ubuntu-latest

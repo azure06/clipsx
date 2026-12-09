@@ -52,9 +52,10 @@ export function assertOrigin(candidate) {
   )
 }
 
-export function fresh(id) {
-  const release = findCandidate(id)
+export function fresh(id, includePublished = false) {
+  const release = findCandidate(id, includePublished)
   const { candidate, bytes } = loadCandidate(release, directory)
+  assert(candidate.id === id, 'Candidate ID differs from the selected release')
   assertOrigin(candidate)
   return { release, candidate, bytes }
 }

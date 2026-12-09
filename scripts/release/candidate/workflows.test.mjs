@@ -5,18 +5,19 @@ import { readFileSync } from 'node:fs'
 const workflow = name =>
   readFileSync(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8')
 
-test('the release is verified before a human PR merge, with no deployment gate or automatic merge', () => {
-  const verification = workflow('release-certify')
-  assert.match(verification, /verify-for-merge/)
-  assert.match(verification, /head_revision:/)
-  assert.match(verification, /github.ref == 'refs\/heads\/main'/)
-  assert.doesNotMatch(verification, /environment:|complete-release|approval-snapshot|--admin/)
-  assert.match(workflow('release-publish'), /types: \[closed\]/)
-  const events = workflow('release-readiness')
-  assert.match(events, /Verify release for merge/)
-  assert.match(events, /group: desktop-release-controls/)
-  assert.match(workflow('release-controls'), /pull-requests: write/)
-  assert.match(workflow('release-finalize'), /gh workflow run release-readiness.yml/)
+test('a selected main commit builds and publishes only after finalization', () => {
+  const start = workflow('release')
+  assert.match(start, /workflow_dispatch/)
+  assert.match(start, /git merge-base --is-ancestor/)
+  assert.match(start, /source-sha:.*needs.source.outputs.sha/)
+  assert.doesNotMatch(start, /\bpush:/)
+  const finalize = workflow('release-finalize')
+  assert.match(finalize, /needs.finalize.result == 'success'/)
+  assert.match(finalize, /uses: .\/\.github\/workflows\/release-publish.yml/)
+  const publish = workflow('release-publish')
+  assert.match(publish, /workflow_call:/)
+  assert.match(publish, /publish-trunk "\$CANDIDATE_ID"/)
+  assert.doesNotMatch(publish, /pull_request:|environment:/)
 })
 
 test('readiness links stay on the release PR instead of expiring draft URLs', () => {
@@ -24,8 +25,8 @@ test('readiness links stay on the release PR instead of expiring draft URLs', ()
   assert.doesNotMatch(readiness, /release\.html_url/)
 })
 
-test('release controllers have the push permission GitHub requires to read draft releases', () => {
-  for (const name of ['release-controls', 'release-readiness']) {
+test('release stages have the push permission GitHub requires to read draft releases', () => {
+  for (const name of ['release-prepare', 'release-finalize', 'release-publish']) {
     assert.match(workflow(name), /contents: write/)
   }
 })

@@ -4,11 +4,12 @@ use std::{
     fs,
     path::Path,
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use futures::{stream, StreamExt as _};
 use reqwest::{redirect::Policy, Client, Response, Url};
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -31,8 +32,8 @@ use super::{
     ExecutionClass, ExtensionActionResult, ExtensionActionState, ExtensionCatalog,
     ExtensionCatalogEntry, ExtensionContent, ExtensionLeadingVisual, ExtensionPackageDetail,
     ExtensionPackageStore, ExtensionRenderModel, ExtensionRepresentation, ExtensionRuntime,
-    ExtensionSummary, InstallSource, ManifestContribution, RegistryIndex, RegistryPackage,
-    RegistryStatus, RenderSurface, RuntimeStatus, UiSurface, ViewPurpose,
+    ExtensionSummary, InstallSource, ManifestContribution, RegistryIconAsset, RegistryIndex,
+    RegistryPackage, RegistryStatus, RenderSurface, RuntimeStatus, UiSurface, ViewPurpose,
     OFFICIAL_REGISTRY_SIGNATURES_URL, OFFICIAL_REGISTRY_URL,
 };
 
@@ -204,6 +205,7 @@ pub struct CredentialStatus {
 #[derive(Clone)]
 pub struct ExtensionService {
     store: ExtensionPackageStore,
+    registry_refresh: Arc<tokio::sync::Mutex<()>>,
     runtime: ExtensionRuntime,
     invocations: Arc<Mutex<HashMap<String, PendingInvocation>>>,
     custom_views: Arc<Mutex<HashMap<String, PendingCustomView>>>,
@@ -214,6 +216,7 @@ impl ExtensionService {
     pub fn new(roots: &AppRoots, cache_directory: &Path) -> Result<Self> {
         Ok(Self {
             store: ExtensionPackageStore::new(roots.extensions())?,
+            registry_refresh: Arc::new(tokio::sync::Mutex::new(())),
             runtime: ExtensionRuntime::new(cache_directory)?,
             invocations: Arc::new(Mutex::new(HashMap::new())),
             custom_views: Arc::new(Mutex::new(HashMap::new())),
@@ -237,42 +240,68 @@ impl ExtensionService {
     }
 
     pub async fn refresh_registry(&self) -> Result<RegistryIndex> {
-        let client = Client::builder().redirect(Policy::none()).build()?;
-        let index = client
-            .get(OFFICIAL_REGISTRY_URL)
-            .send()
-            .await?
-            .error_for_status()?;
-        let index = read_bounded_response(index, MAX_REGISTRY_BYTES, "extension registry").await?;
-        let signatures = client
-            .get(OFFICIAL_REGISTRY_SIGNATURES_URL)
-            .send()
-            .await?
-            .error_for_status()?;
-        let signatures = read_bounded_response(
-            signatures,
-            MAX_REGISTRY_SIGNATURE_BYTES,
-            "extension registry signatures",
+        let _refresh = self.registry_refresh.lock().await;
+        self.fetch_registry().await.inspect_err(|error| {
+            crate::app::diagnostics::operational_error("extensions.registry.refresh_failed", error);
+        })
+    }
+
+    async fn fetch_registry(&self) -> Result<RegistryIndex> {
+        let client = registry_client().context("initialize registry client")?;
+        let index = download_registry_file(
+            &client,
+            OFFICIAL_REGISTRY_URL,
+            MAX_REGISTRY_BYTES,
+            "registry catalog",
         )
         .await?;
-        super::verify_registry_signatures(&index, &signatures)?;
-        let parsed = RegistryIndex::parse(&index)?;
-        for package in &parsed.packages {
-            let Some(icons) = &package.icon_assets else {
-                continue;
-            };
-            for descriptor in [&icons.light, &icons.dark] {
-                let bytes = client
-                    .get(&descriptor.url)
-                    .send()
-                    .await?
-                    .error_for_status()?;
-                let bytes =
-                    read_bounded_response(bytes, MAX_CATALOG_ICON_BYTES, "catalog icon").await?;
-                self.store.cache_catalog_icon(descriptor, &bytes)?;
-            }
-        }
+        let signatures = download_registry_file(
+            &client,
+            OFFICIAL_REGISTRY_SIGNATURES_URL,
+            MAX_REGISTRY_SIGNATURE_BYTES,
+            "registry signatures",
+        )
+        .await?;
         self.store.cache_registry(&index, &signatures)
+    }
+
+    pub(crate) async fn refresh_catalog_icons(&self, icons: Vec<RegistryIconAsset>) -> bool {
+        let Ok(client) = registry_client() else {
+            return false;
+        };
+        let mut seen = HashSet::new();
+        stream::iter(icons)
+            .filter(|icon| std::future::ready(seen.insert(icon.sha256.to_ascii_lowercase())))
+            .map(|icon| {
+                let client = &client;
+                async move {
+                    if self.store.cached_catalog_icon(&icon).is_some() {
+                        return false;
+                    }
+                    let result = async {
+                        let bytes = download_registry_file(
+                            client,
+                            &icon.url,
+                            MAX_CATALOG_ICON_BYTES,
+                            "catalog icon",
+                        )
+                        .await?;
+                        self.store.cache_catalog_icon(&icon, &bytes)
+                    }
+                    .await;
+                    if let Err(error) = &result {
+                        let error = anyhow::anyhow!("{url}: {error:#}", url = icon.url);
+                        crate::app::diagnostics::operational_error(
+                            "extensions.registry.icon_failed",
+                            &error,
+                        );
+                    }
+                    result.is_ok()
+                }
+            })
+            .buffer_unordered(4)
+            .fold(false, |changed, saved| std::future::ready(changed || saved))
+            .await
     }
 
     pub fn cached_registry(&self) -> Result<Option<RegistryIndex>> {
@@ -5580,6 +5609,32 @@ fn is_allowed_release_download_url(url: &Url) -> bool {
 
 fn can_follow_release_redirect(url: &Url, previous_redirects: usize) -> bool {
     previous_redirects < RELEASE_REDIRECT_LIMIT && is_allowed_release_download_url(url)
+}
+
+fn registry_client() -> reqwest::Result<Client> {
+    Client::builder()
+        .redirect(Policy::none())
+        .timeout(Duration::from_secs(15))
+        .build()
+}
+
+async fn download_registry_file(
+    client: &Client,
+    url: &str,
+    maximum_bytes: usize,
+    description: &str,
+) -> Result<Vec<u8>> {
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .with_context(|| format!("request {description}"))?;
+    if !response.status().is_success() {
+        bail!("{description} returned HTTP {}", response.status());
+    }
+    read_bounded_response(response, maximum_bytes, description)
+        .await
+        .with_context(|| format!("read {description}"))
 }
 
 async fn read_bounded_response(

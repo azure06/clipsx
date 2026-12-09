@@ -296,6 +296,12 @@ unavailable. The pinned cache component uses a [documented compression dependenc
 backport](../src-tauri/vendor/wasmtime-internal-cache/CLIPSX-PATCH.md); its upstream
 source and license are retained, without changing the guest contract.
 
+Discover verifies the exact catalog bytes against the detached registry signature
+before replacing the local snapshot. A failed refresh leaves the last verified
+catalog available and records the failed stage in local diagnostics. Artwork
+loads separately from the signed catalog and revocations. Verified cached icons
+are reused, and missing or invalid artwork falls back to the default icon.
+
 Detection recovery tracks detector/representation pairs and detector versions.
 Completed results, including empty facet lists, and unsupported outcomes are
 terminal. Selector mismatches, oversized inputs, and guest-reported unsupported

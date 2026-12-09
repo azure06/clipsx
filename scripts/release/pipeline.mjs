@@ -18,12 +18,10 @@ const commands = {
   'submit-windows': ['./platforms/windows/operations.mjs', 'submitWindows', 3, 3],
   'download-windows': ['./platforms/windows/operations.mjs', 'downloadWindows', 1, 1],
   finalize: ['./candidate/finalize.mjs', 'finalize', 1, 2],
-  'verify-for-merge': ['./candidate/signoff.mjs', 'verifyForMerge', 3, 3],
-  controls: ['./candidate/controls.mjs', 'controls', 0, 2],
-  'configure-approval': ['./setup/approval.mjs', 'configureApproval', 1, 1],
+  'advance-trunk': ['./candidate/advance.mjs', 'advanceTrunk', 1, 1],
   'prepare-version': ['./setup/version.mjs', 'prepareVersion', 1, 1],
-  readiness: ['./candidate/approval.mjs', 'readiness', 0, 0],
-  publish: ['./publication/publish.mjs', 'publish', 0, 0],
+  'publish-trunk': ['./publication/publish.mjs', 'publishTrunk', 1, 1],
+  'check-trunk-version': ['./publication/publish.mjs', 'checkTrunkVersion', 1, 1],
   'verify-published': ['./publication/publish.mjs', 'verifyPublishedCommand', 1, 1],
   'configure-public': ['./setup/public.mjs', 'configurePublic', 0, 0],
   'upgrade-feed': ['./testing/upgrade-feed.mjs', 'upgradeFeed', 1, 2],
@@ -34,15 +32,17 @@ export async function main([operation, ...parameters]) {
   if (operation === 'finalization-state') {
     if (parameters.length !== 1) throw new Error('finalization-state requires a candidate ID')
     mkdirSync(directory, { recursive: true })
-    const { candidate, release } = fresh(parameters[0])
+    const { candidate, release } = fresh(parameters[0], true)
     if (!candidate.finalizedAt) {
       const { finalizationReady } = await import('./candidate/controls.mjs')
       assert(
         finalizationReady(candidate, release),
-        'Waiting for all platform packages, native evidence and the Windows submission; use the PR dashboard to retry missing stages'
+        'Waiting for all platform packages, native evidence and the Windows submission'
       )
     }
     output('finalized', String(Boolean(candidate.finalizedAt)))
+    output('published', String(!release.draft))
+    output('trunk', String(candidate.branch === 'main'))
     return
   }
   const entry = commands[operation]

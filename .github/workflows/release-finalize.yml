@@ -24,6 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       finalized: ${{ steps.state.outputs.finalized }}
+      published: ${{ steps.state.outputs.published }}
+      trunk: ${{ steps.state.outputs.trunk }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,7 +80,7 @@ jobs:
           retention-days: 30
   finalize:
     needs: [state, windows-verification]
-    if: always() && needs.state.result == 'success' && (needs.state.outputs.finalized == 'true' || needs.windows-verification.result == 'success')
+    if: always() && needs.state.result == 'success' && needs.state.outputs.published != 'true' && (needs.state.outputs.finalized == 'true' || needs.windows-verification.result == 'success')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -108,7 +110,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: node scripts/release/pipeline.mjs finalize "$CANDIDATE_ID" .release/native-evidence-windows-x64.json
-      - name: Advance the release dashboard after finalization
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run release-readiness.yml --repo "$GITHUB_REPOSITORY" --ref main
+  publish:
+    needs: [state, finalize]
+    if: needs.finalize.result == 'success' && needs.state.outputs.trunk == 'true'
+    uses: ./.github/workflows/release-publish.yml
+    with:
+      candidate_id: ${{ inputs.candidate_id }}
+    secrets: inherit

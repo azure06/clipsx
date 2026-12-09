@@ -54,7 +54,13 @@ export function initialize() {
     stagingTag: `candidate-${id}`,
     createdAt: new Date().toISOString(),
     build: {
-      origin: { runId, attempt: runAttempt, sourceRevision: git(['rev-parse', 'HEAD']), branch },
+      origin: {
+        runId,
+        attempt: runAttempt,
+        sourceRevision: git(['rev-parse', 'HEAD']),
+        branch,
+        ...(branch === 'main' ? { workflowRevision: process.env.GITHUB_SHA } : {}),
+      },
       appInputs: appInputs(),
       appInputsSha256: inputsDigest(appInputs()),
       publicEnvironment: publicEnvironment(),

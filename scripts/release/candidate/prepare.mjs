@@ -146,7 +146,7 @@ export function prepare(runId, id, target = 'missing', prNumber, notesRef) {
       assertIdentity(candidate)
       release = repoApi('releases', 'POST', {
         tag_name: candidate.stagingTag,
-        target_commitish: git(['rev-parse', 'HEAD']),
+        target_commitish: candidate.sourceRevision,
         name: `Candidate ${candidate.id}`,
         body: `Build ${runId}; awaiting packaging and Windows signing.`,
         draft: true,
@@ -161,6 +161,9 @@ export function prepare(runId, id, target = 'missing', prNumber, notesRef) {
     'Candidate belongs to another build'
   )
   assertPublicEnvironment(candidate)
+  if (candidate.branch === 'main') {
+    assert(!prNumber && !notesRef, 'Trunk candidate uses notes from its pinned commit')
+  }
   if (candidate.finalizedAt) {
     assert(!notesRef, 'Finalized notes are immutable; prepare a different candidate to change them')
     output('candidate-id', candidate.id)

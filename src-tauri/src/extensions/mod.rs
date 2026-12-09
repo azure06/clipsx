@@ -30,9 +30,9 @@ pub use manifest::{
 };
 #[allow(unused_imports)]
 pub use packages::{
-    permission_fingerprint, verify_registry_signatures, ExtensionPackage, ExtensionPackageStore,
-    InstallSource, RegistryIconAsset, RegistryIconAssets, RegistryIndex, RegistryPackage,
-    RegistryPublisher, RegistryRevocation,
+    permission_fingerprint, ExtensionPackage, ExtensionPackageStore, InstallSource,
+    RegistryIconAsset, RegistryIconAssets, RegistryIndex, RegistryPackage, RegistryPublisher,
+    RegistryRevocation,
 };
 #[allow(unused_imports)]
 pub use runtime::{

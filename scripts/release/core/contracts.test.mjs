@@ -55,7 +55,8 @@ const fixture = () => {
 
 test('release identity requires matching stable versions', () => {
   nodeAssert.equal(validateVersion('release/0.1.0', '0.1.0', '0.1.0', '0.1.0'), '0.1.0')
-  nodeAssert.throws(() => validateVersion('main', '0.1.0', '0.1.0', '0.1.0'))
+  nodeAssert.equal(validateVersion('main', '0.1.0', '0.1.0', '0.1.0'), '0.1.0')
+  nodeAssert.throws(() => validateVersion('feature/app', '0.1.0', '0.1.0', '0.1.0'))
   nodeAssert.throws(() => validateVersion('release/0.1.0', '0.1.1', '0.1.0', '0.1.0'))
   nodeAssert.throws(() =>
     validateVersion('release/0.1.0-rc.1', '0.1.0-rc.1', '0.1.0-rc.1', '0.1.0-rc.1')
