@@ -1,7 +1,7 @@
 use std::{
     collections::BTreeMap,
     fs,
-    io::{Cursor, Read},
+    io::{Cursor, Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -68,7 +68,13 @@ struct RegistrySignature {
     signature: String,
 }
 
-pub fn verify_registry_signatures(index: &[u8], signatures: &[u8]) -> Result<()> {
+#[derive(Deserialize, Serialize)]
+struct RegistrySnapshot {
+    index: String,
+    signatures: String,
+}
+
+fn verify_registry_signatures(index: &[u8], signatures: &[u8]) -> Result<()> {
     let trusted_keys = TRUSTED_REGISTRY_KEYS
         .iter()
         .map(|(key_id, encoded_key)| {
@@ -140,12 +146,8 @@ impl ExtensionPackageStore {
         Ok(Self { root })
     }
 
-    pub fn cache_path(&self) -> PathBuf {
-        self.root.join("cache").join("registry-v4.json")
-    }
-
-    fn signature_cache_path(&self) -> PathBuf {
-        self.root.join("cache").join("registry-v4.signatures.json")
+    fn registry_snapshot_path(&self) -> PathBuf {
+        self.root.join("cache").join("registry-v4.snapshot.json")
     }
 
     pub(crate) fn root(&self) -> &Path {
@@ -157,36 +159,45 @@ impl ExtensionPackageStore {
     }
 
     pub fn cache_registry(&self, bytes: &[u8], signatures: &[u8]) -> Result<RegistryIndex> {
-        verify_registry_signatures(bytes, signatures)?;
-        let mut index = RegistryIndex::parse(bytes)?;
-        let staged_index = self
-            .root
-            .join("staging")
-            .join(format!("registry-{}.pending", Uuid::now_v7()));
-        let staged_signatures = self
-            .root
-            .join("staging")
-            .join(format!("registry-signatures-{}.pending", Uuid::now_v7()));
-        fs::write(&staged_index, bytes)?;
-        fs::write(&staged_signatures, signatures)?;
-        fs::rename(staged_signatures, self.signature_cache_path())?;
-        fs::rename(staged_index, self.cache_path())?;
-        self.attach_cached_icons(&mut index)?;
+        verify_registry_signatures(bytes, signatures).context("verify registry signature")?;
+        let index = RegistryIndex::parse(bytes).context("validate registry catalog")?;
+        let snapshot = RegistrySnapshot {
+            index: std::str::from_utf8(bytes)?.to_owned(),
+            signatures: std::str::from_utf8(signatures)?.to_owned(),
+        };
+        write_cache_file(
+            &self.registry_snapshot_path(),
+            &serde_json::to_vec(&snapshot)?,
+        )
+        .context("save verified registry snapshot")?;
         Ok(index)
     }
 
     pub fn cached_registry(&self) -> Result<Option<RegistryIndex>> {
-        let index_path = self.cache_path();
-        let signature_path = self.signature_cache_path();
-        if index_path.exists() && signature_path.exists() {
-            let bytes = fs::read(index_path)?;
-            let signatures = fs::read(signature_path)?;
-            verify_registry_signatures(&bytes, &signatures)?;
-            let mut index = RegistryIndex::parse(&bytes)?;
-            self.attach_cached_icons(&mut index)?;
-            return Ok(Some(index));
-        }
-        Ok(None)
+        let (bytes, signatures) = match fs::read(self.registry_snapshot_path()) {
+            Ok(data) => {
+                let snapshot: RegistrySnapshot = serde_json::from_slice(&data)?;
+                (
+                    snapshot.index.into_bytes(),
+                    snapshot.signatures.into_bytes(),
+                )
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let cache = self.root.join("cache");
+                let index_path = cache.join("registry-v4.json");
+                let signature_path = cache.join("registry-v4.signatures.json");
+                if !index_path.try_exists()? || !signature_path.try_exists()? {
+                    return Ok(None);
+                }
+                (fs::read(index_path)?, fs::read(signature_path)?)
+            }
+            Err(error) => return Err(error.into()),
+        };
+        verify_registry_signatures(&bytes, &signatures)
+            .context("verify cached registry signature")?;
+        let mut index = RegistryIndex::parse(&bytes).context("validate cached registry catalog")?;
+        self.attach_cached_icons(&mut index);
+        Ok(Some(index))
     }
 
     pub fn cache_catalog_icon(&self, descriptor: &RegistryIconAsset, bytes: &[u8]) -> Result<()> {
@@ -198,45 +209,37 @@ impl ExtensionPackageStore {
         if hex_digest(bytes) != descriptor.sha256.to_ascii_lowercase() {
             bail!("catalog icon checksum does not match the signed registry");
         }
-        let path = self.catalog_icon_path(&descriptor.sha256);
-        if path.exists() {
-            let cached = fs::read(&path)?;
-            if cached.len() <= MAX_CATALOG_ICON_BYTES
-                && catalog_icon_media_type(&cached).is_some()
-                && hex_digest(&cached) == descriptor.sha256.to_ascii_lowercase()
-            {
-                return Ok(());
-            }
-            bail!("existing catalog icon cache entry failed integrity verification");
-        }
-        let staged = self
-            .root
-            .join("staging")
-            .join(format!("catalog-icon-{}.pending", Uuid::now_v7()));
-        fs::write(&staged, bytes)?;
-        fs::rename(staged, path)?;
-        Ok(())
+        write_cache_file(&self.catalog_icon_path(&descriptor.sha256), bytes)
+            .context("save verified catalog icon")
     }
 
-    fn attach_cached_icons(&self, index: &mut RegistryIndex) -> Result<()> {
+    pub(crate) fn cached_catalog_icon(
+        &self,
+        descriptor: &RegistryIconAsset,
+    ) -> Option<(&'static str, Vec<u8>)> {
+        let mut bytes = Vec::new();
+        fs::File::open(self.catalog_icon_path(&descriptor.sha256))
+            .ok()?
+            .take((MAX_CATALOG_ICON_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        let media = catalog_icon_media_type(&bytes)?;
+        (bytes.len() <= MAX_CATALOG_ICON_BYTES
+            && hex_digest(&bytes).eq_ignore_ascii_case(&descriptor.sha256))
+        .then_some((media, bytes))
+    }
+
+    fn attach_cached_icons(&self, index: &mut RegistryIndex) {
         for package in &mut index.packages {
             let Some(icons) = &mut package.icon_assets else {
                 continue;
             };
             for descriptor in [&mut icons.light, &mut icons.dark] {
-                let bytes = fs::read(self.catalog_icon_path(&descriptor.sha256))
-                    .context("verified catalog icon is missing from the local cache")?;
-                let media = catalog_icon_media_type(&bytes)
-                    .context("cached catalog icon has an invalid raster format")?;
-                if bytes.len() > MAX_CATALOG_ICON_BYTES
-                    || hex_digest(&bytes) != descriptor.sha256.to_ascii_lowercase()
-                {
-                    bail!("cached catalog icon failed integrity verification");
-                }
-                descriptor.data_url = Some(format!("data:{media};base64,{}", BASE64.encode(bytes)));
+                descriptor.data_url = self
+                    .cached_catalog_icon(descriptor)
+                    .map(|(media, bytes)| format!("data:{media};base64,{}", BASE64.encode(bytes)));
             }
         }
-        Ok(())
     }
 
     fn catalog_icon_path(&self, sha256: &str) -> PathBuf {
@@ -586,6 +589,15 @@ fn catalog_icon_media_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+fn write_cache_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut file =
+        tempfile::NamedTempFile::new_in(path.parent().context("cache directory missing")?)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
+    Ok(())
+}
+
 fn portable_settings(manifest: &ExtensionManifest) -> Vec<RegistryPortableSetting> {
     let mut settings = manifest
         .settings
@@ -648,7 +660,12 @@ mod tests {
     #[test]
     fn registry_requires_reviewed_marketplace_metadata_and_hashed_icons() {
         let valid = r#"{"schemaVersion":4,"packages":[{"packageId":"clipsx.example","version":"1.0.0","apiVersion":"^3.2","displayName":"Example","releaseUrl":"https://github.com/a/b/releases/download/v1/example.clipsx","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","publisher":{"id":"clipsx","displayName":"ClipsX","verified":true},"categories":["Productivity"],"tags":["clipboard"],"publishedAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-02T00:00:00Z","archiveSizeBytes":1024,"license":"MIT","iconAssets":{"light":{"url":"https://raw.githubusercontent.com/azure06/clipsx-registry/main/icons/example-light.png","sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},"dark":{"url":"https://raw.githubusercontent.com/azure06/clipsx-registry/main/icons/example-dark.png","sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}},"portableSettings":[],"permissionFingerprint":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}],"revocations":[]}"#;
-        assert!(RegistryIndex::parse(valid.as_bytes()).is_ok());
+        let mut index = RegistryIndex::parse(valid.as_bytes()).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let store = ExtensionPackageStore::new(root.path().into()).unwrap();
+        store.attach_cached_icons(&mut index);
+        let icons = index.packages[0].icon_assets.as_ref().unwrap();
+        assert!(icons.light.data_url.is_none() && icons.dark.data_url.is_none());
         let missing_publisher = valid.replacen(
             "\"publisher\":{\"id\":\"clipsx\",\"displayName\":\"ClipsX\",\"verified\":true},",
             "",
@@ -700,7 +717,20 @@ mod tests {
             sha256: hex_digest(bytes),
             data_url: None,
         };
+        assert!(store.cached_catalog_icon(&descriptor).is_none());
         store.cache_catalog_icon(&descriptor, bytes).unwrap();
+        assert_eq!(
+            store.cached_catalog_icon(&descriptor),
+            Some(("image/png", bytes.to_vec()))
+        );
+
+        fs::write(store.catalog_icon_path(&descriptor.sha256), b"corrupt").unwrap();
+        assert!(store.cached_catalog_icon(&descriptor).is_none());
+        store.cache_catalog_icon(&descriptor, bytes).unwrap();
+        assert_eq!(
+            store.cached_catalog_icon(&descriptor),
+            Some(("image/png", bytes.to_vec()))
+        );
 
         let mut corrupt = descriptor.clone();
         corrupt.sha256 = "a".repeat(64);
@@ -708,6 +738,24 @@ mod tests {
         assert!(store
             .cache_catalog_icon(&descriptor, b"<svg></svg>")
             .is_err());
+    }
+
+    #[test]
+    fn registry_snapshot_preserves_exact_bytes_when_refresh_is_rejected() {
+        let root = tempfile::tempdir().unwrap();
+        let store = ExtensionPackageStore::new(root.path().into()).unwrap();
+        let path = store.registry_snapshot_path();
+        let snapshot = RegistrySnapshot {
+            index: "{\r\n  \"schemaVersion\": 4\r\n}\n".into(),
+            signatures: "{\r\n  \"signatures\": []\r\n}\n".into(),
+        };
+        let bytes = serde_json::to_vec(&snapshot).unwrap();
+        write_cache_file(&path, &bytes).unwrap();
+        let cached: RegistrySnapshot = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(cached.index.as_bytes(), snapshot.index.as_bytes());
+        assert_eq!(cached.signatures.as_bytes(), snapshot.signatures.as_bytes());
+        assert!(store.cache_registry(b"{}", b"{}").is_err());
+        assert_eq!(fs::read(path).unwrap(), bytes);
     }
 
     #[test]

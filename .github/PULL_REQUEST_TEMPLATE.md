@@ -16,8 +16,8 @@
 
 ## Contributor checklist
 
-- [ ] This PR targets `develop`, unless the maintainer requested another branch.
-- [ ] I followed [CONTRIBUTING.md](https://github.com/azure06/clipsx/blob/develop/CONTRIBUTING.md) and the [Code of Conduct](https://github.com/azure06/clipsx/blob/develop/CODE_OF_CONDUCT.md).
+- [ ] This PR targets `main`.
+- [ ] I followed [CONTRIBUTING.md](https://github.com/azure06/clipsx/blob/main/CONTRIBUTING.md) and the [Code of Conduct](https://github.com/azure06/clipsx/blob/main/CODE_OF_CONDUCT.md).
 - [ ] The change is focused, and affected documentation and meaningful regression tests are updated where needed.
 - [ ] The diff, fixtures, logs, and attachments contain no secrets or private clipboard data.
 

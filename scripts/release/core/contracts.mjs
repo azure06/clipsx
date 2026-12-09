@@ -15,8 +15,8 @@ export const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 export function validateVersion(branch, npmVersion, cargoVersion, tauriVersion) {
   assert(versionPattern.test(tauriVersion), 'Production releases require a stable numeric version')
   assert(
-    branch === `release/${tauriVersion}`,
-    'Use release/<version> matching the application version'
+    branch === 'main' || branch === `release/${tauriVersion}`,
+    'Build from main or a historical release branch matching the version'
   )
   assert(
     npmVersion === tauriVersion && cargoVersion === tauriVersion,
@@ -36,7 +36,10 @@ export function assertIdentity(candidate) {
     /^\d+$/.test(String(candidate.runId)) && /^\d+$/.test(String(candidate.runAttempt)),
     'Invalid workflow identity'
   )
-  assert(candidate.branch === `release/${candidate.version}`, 'Candidate branch mismatch')
+  assert(
+    candidate.branch === 'main' || candidate.branch === `release/${candidate.version}`,
+    'Candidate branch mismatch'
+  )
   assert(
     candidate.id === `${candidate.version}-${candidate.runId}-${candidate.runAttempt}`,
     'Candidate ID mismatch'
@@ -51,6 +54,14 @@ export function assertIdentity(candidate) {
       /^\d+$/.test(String(candidate.build.origin.runId)),
     'Missing explicit build origin'
   )
+  if (candidate.branch === 'main') {
+    assert(
+      candidate.build.origin.branch === 'main' &&
+        /^[a-f0-9]{40}$/.test(candidate.build.origin.workflowRevision) &&
+        candidate.build.origin.workflowRevision === candidate.build.recipeRevision,
+      'Missing trusted main workflow revision'
+    )
+  }
   assert(
     /^[a-f0-9]{64}$/.test(candidate.build.appInputsSha256),
     'Missing app input inventory identity'
@@ -59,19 +70,20 @@ export function assertIdentity(candidate) {
 
 export function assertBuildRun(run, origin) {
   assert(
-    String(run.id) === String(origin.runId) && run.head_sha === origin.sourceRevision,
+    String(run.id) === String(origin.runId) &&
+      run.head_sha === (origin.branch === 'main' ? origin.workflowRevision : origin.sourceRevision),
     'Wrong build run/source'
   )
   assert(
     run.head_repository?.full_name === repository && run.head_branch === origin.branch,
-    'Build must originate from this repository release branch'
+    'Build must originate from the recorded branch in this repository'
   )
   assert(
     run.status === 'completed' && run.conclusion === 'success',
     'Selected build must finish successfully'
   )
   assert(
-    ['push', 'workflow_dispatch'].includes(run.event),
+    run.event === 'workflow_dispatch' || (origin.branch !== 'main' && run.event === 'push'),
     'PR builds cannot become release builds'
   )
   assert(run.path?.split('@')[0] === '.github/workflows/release.yml', 'Wrong build workflow')

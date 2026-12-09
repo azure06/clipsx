@@ -114,6 +114,6 @@ export function finalize(id, windowsEvidencePath) {
   writeAsset(release, 'candidate.json', candidate, directory)
   repoApi(`releases/${release.id}`, 'PATCH', candidateDraftMetadata(candidate, release, notes))
   summarize(
-    `Candidate ${id}; build ${candidate.build.origin.runId}. [Download final packages](${release.html_url}), test them, then merge the release PR once its Ready to merge check passes. Merging authorizes publication of these exact files.`
+    `Candidate ${id}; build ${candidate.build.origin.runId}. [Download final packages](${release.html_url}). Finalized packages and updater manifests are ready for publication.`
   )
 }

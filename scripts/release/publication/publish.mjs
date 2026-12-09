@@ -10,6 +10,7 @@ import {
   publicationMode,
   readJson,
   repository,
+  versionPattern,
 } from '../core/contracts.mjs'
 import {
   command,
@@ -17,6 +18,7 @@ import {
   downloadAsset,
   loadCandidate,
   releaseById,
+  releases as listReleases,
   repoApi,
 } from '../core/github.mjs'
 import { certifyMerged, assertMergeCertificate } from '../candidate/signoff.mjs'
@@ -26,7 +28,57 @@ import {
   verifySignature,
   verifyFinalized,
   completeInventory,
+  assertCurrent,
 } from '../core/candidate.mjs'
+
+export function checkTrunkVersion(revision) {
+  const { version } = JSON.parse(command('git', ['show', `${source(revision)}:package.json`]))
+  assertNewVersion(listReleases(), version)
+}
+
+export function publishTrunk(id) {
+  const match = /^(\d+\.\d+\.\d+)-\d+-\d+$/.exec(id)
+  assert(match, 'Select an exact release candidate ID')
+  const [, version] = match
+  const releases = listReleases()
+  const tag = `v${version}`
+  const mode = publicationMode(releases, version)
+  const release = mode.operation === 'verify'
+    ? mode.release
+    : releases.find(item => item.draft && item.tag_name === `candidate-${id}`)
+  assert(release, 'Selected candidate draft does not exist')
+  const { candidate, bytes } = loadCandidate(release, directory)
+  assert(
+    candidate.id === id && candidate.branch === 'main' && candidate.finalizedAt,
+    'Publication requires the exact finalized trunk candidate'
+  )
+  assert(candidate.releaseNotesRevision === candidate.sourceRevision, 'Release notes must come from the pinned commit')
+  assertOrigin(candidate)
+  assertPublicEnvironment(candidate)
+  assert(process.env.GITHUB_REF === 'refs/heads/main', 'Publish from trusted main workflow')
+  command('git', ['merge-base', '--is-ancestor', candidate.sourceRevision, source(process.env.GITHUB_SHA)])
+  const inventory = completeInventory(release, candidate)
+  verifyFinalized(release, candidate)
+  if (mode.operation === 'publish') {
+    const current = assertCurrent({ release, candidate, bytes })
+    assert(
+      current.draft && current.tag_name === `candidate-${id}` &&
+        encode(completeInventory(current, candidate)) === encode(inventory),
+      'Candidate draft or assets changed during verification'
+    )
+    promoteCandidate(releases, current, version, candidate.sourceRevision)
+  }
+  const published = releaseById(release.id)
+  assert(published.tag_name === tag && !published.draft && !published.prerelease, 'Unexpected published release identity')
+  assert(tagRevision(tag) === candidate.sourceRevision, 'Production tag differs from the pinned commit')
+  assert(
+    encode(completeInventory(published, candidate)) === encode(inventory),
+    'Published asset inventory changed'
+  )
+  verifyPublicDownloads(published, candidate)
+  output('release-version', version)
+  output('source-revision', candidate.sourceRevision)
+}
 
 export function publicationContext() {
   const event = readJson(process.env.GITHUB_EVENT_PATH)
@@ -103,29 +155,41 @@ export function publish() {
     bytes,
     completeInventory(releaseById(release.id), candidate)
   )
+  promoteCandidate(releases, release, version, pr.merge_commit_sha)
+  verifyPublished(releaseById(release.id), pr)
+  output('release-version', version)
+  output('source-revision', candidate.sourceRevision)
+}
+
+function promoteCandidate(releases, release, version, revision) {
   const tag = `v${version}`
   const tags = repoApi(`git/matching-refs/tags/${tag}`)
   assert(
     !tags.some(item => item.ref === `refs/tags/${tag}`),
     'Production version tag already exists'
   )
-  const publicReleases = releases.filter(
-    item => !item.draft && !item.prerelease && /^v\d+\.\d+\.\d+$/.test(item.tag_name)
-  )
-  const newer = publicReleases.some(item => compareVersions(item.tag_name.slice(1), version) >= 0)
-  assert(!newer, 'Release version must be newer than published versions')
+  assertNewVersion(releases, version)
   // Updating the draft is retryable. Do not create a tag separately from publication.
   repoApi(`releases/${release.id}`, 'PATCH', {
     tag_name: tag,
-    target_commitish: pr.merge_commit_sha,
+    target_commitish: revision,
     name: `ClipsX ${tag}`,
     prerelease: false,
     draft: false,
     make_latest: 'true',
   })
-  verifyPublished(releaseById(release.id), pr)
-  output('release-version', version)
-  output('source-revision', candidate.sourceRevision)
+}
+
+function assertNewVersion(releases, version) {
+  assert(versionPattern.test(version), 'Production releases require a stable numeric version')
+  assert(
+    !releases.some(item => {
+      const publishedVersion = item.tag_name.slice(1)
+      return !item.draft && !item.prerelease && item.tag_name.startsWith('v') &&
+        versionPattern.test(publishedVersion) && compareVersions(publishedVersion, version) >= 0
+    }),
+    'Release version must be newer than published versions'
+  )
 }
 
 export function compareVersions(left, right) {
@@ -141,10 +205,7 @@ export function verifyPublished(release, pr) {
     release.tag_name === `v${candidate.version}` && !release.draft && !release.prerelease,
     'Unexpected published release identity'
   )
-  let tagObject = repoApi(`git/ref/tags/${release.tag_name}`).object
-  while (tagObject.type === 'tag') tagObject = repoApi(`git/tags/${tagObject.sha}`).object
-  const tagCommit = tagObject.sha
-  assert(tagCommit === pr.merge_commit_sha, 'Production tag points to a different merged commit')
+  assert(tagRevision(release.tag_name) === pr.merge_commit_sha, 'Production tag points to a different merged commit')
   assert(
     selectedCandidate(pr.body) === candidate.id,
     'Published candidate differs from selected release'
@@ -162,6 +223,17 @@ export function verifyPublished(release, pr) {
     assertMergeCertificate(certification, pr, context)
   }
   verifyFinalized(release, candidate)
+  verifyPublicDownloads(release, candidate)
+}
+
+function tagRevision(tag) {
+  let object = repoApi(`git/ref/tags/${tag}`).object
+  while (object.type === 'tag') object = repoApi(`git/tags/${object.sha}`).object
+  assert(object.type === 'commit', 'Production tag must reference a commit')
+  return object.sha
+}
+
+function verifyPublicDownloads(release, candidate) {
   const manifests = {}
   const isLatest = repoApi('releases/latest').id === release.id
   for (const name of ['latest.json', 'downloads.json']) {

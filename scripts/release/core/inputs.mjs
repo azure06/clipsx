@@ -118,13 +118,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     !before || /^0+$/.test(before)
       ? ['src/new-release']
       : git(['diff', '--name-only', '-z', before, after]).split('\0').filter(Boolean)
-  const releasePr =
-    event.pull_request?.head.ref.startsWith('release/') &&
-    event.pull_request.base.ref === 'main' &&
-    event.pull_request.head.repo.full_name === event.repository.full_name
   appendFileSync(
     process.env.GITHUB_OUTPUT,
-    `build=${forced || route(paths)}\napp=${decisions(paths).app}\ntooling=${decisions(paths).tooling}\ndocs=${decisions(paths).docs}\nrelease-pr=${Boolean(releasePr)}\n`
+    `build=${forced || route(paths)}\napp=${decisions(paths).app}\ntooling=${decisions(paths).tooling}\ndocs=${decisions(paths).docs}\n`
   )
   console.log(
     encode({

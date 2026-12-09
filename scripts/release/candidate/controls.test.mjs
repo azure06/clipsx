@@ -191,7 +191,7 @@ test('ordinary PR events neither dispatch release work nor create a release dash
     process.env.GITHUB_EVENT_PATH = `${f.work}/ordinary-event.json`
     writeFileSync(
       process.env.GITHUB_EVENT_PATH,
-      JSON.stringify({ pull_request: { number: 90, head: { ref: 'develop' } } })
+      JSON.stringify({ pull_request: { number: 90, head: { ref: 'codex/example' } } })
     )
     controls()
     assert.equal(f.state.comments.length, 0)

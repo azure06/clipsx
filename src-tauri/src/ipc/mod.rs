@@ -778,6 +778,22 @@ async fn check_extension_updates(
         .await
         .map_err(|error| error.to_string())?;
     let _ = app.emit("extension-catalog-updated", ());
+    let missing_icons: Vec<_> = catalog
+        .packages
+        .iter()
+        .filter_map(|entry| entry.package.icon_assets.as_ref())
+        .flat_map(|icons| [&icons.light, &icons.dark])
+        .filter(|icon| icon.data_url.is_none())
+        .cloned()
+        .collect();
+    if !missing_icons.is_empty() {
+        let extensions = state.extensions.clone();
+        tauri::async_runtime::spawn(async move {
+            if extensions.refresh_catalog_icons(missing_icons).await {
+                let _ = app.emit("extension-catalog-updated", ());
+            }
+        });
+    }
     Ok(catalog)
 }
 

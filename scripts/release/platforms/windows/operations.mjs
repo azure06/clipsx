@@ -10,7 +10,6 @@ import {
   digest,
   encode,
   readJson,
-  repository,
   targets,
 } from '../../core/contracts.mjs'
 import {
@@ -24,6 +23,7 @@ import {
 import { directory, output, record } from '../../core/context.mjs'
 import { fresh, assertCurrent } from '../../core/candidate.mjs'
 import { checkedFrontend } from '../../build/initialize.mjs'
+import { advanceTrunk } from '../../candidate/advance.mjs'
 
 export function windowsKit() {
   const frontend = checkedFrontend()
@@ -134,7 +134,7 @@ export function submitWindows(id, installer, evidencePath) {
   upload(release, [finalPath])
   writeAsset(release, 'windows-submission.json', descriptor, directory)
   assertCurrent(snapshot, true)
-  command('gh', ['workflow', 'run', 'release-readiness.yml', '--repo', repository, '--ref', 'main'])
+  advanceTrunk(id)
 }
 
 export function downloadWindows(id) {

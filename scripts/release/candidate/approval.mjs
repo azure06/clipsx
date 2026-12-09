@@ -6,6 +6,7 @@ import { releaseCoverage } from './coverage.mjs'
 import { signoffContext, loadReadiness, readyDescription } from './signoff.mjs'
 
 export function selectForPr(candidate, release, prNumber) {
+  if (candidate.branch === 'main') return
   const pulls = prNumber
     ? [repoApi(`pulls/${prNumber}`)]
     : repoApi(

@@ -13,15 +13,12 @@ Rust in `src-tauri/`, and shared frontend controls in `src/shared/components/ui/
 
 ## Branch workflow
 
-Use `develop` → `release/<version>` → `main` for desktop releases.
-Ordinary work targets `develop`; working directly there is the default. Use a
-short-lived feature branch when isolation or review needs it, then merge into
-`develop` and remove the branch locally and remotely.
+`main` is the trunk. Open ordinary pull requests from short-lived branches
+against `main` and remove those branches after merging.
 
-When ready, create the release branch from checked `develop`. Finish release
-validation and candidate certification there before merging into `main`, using
-the release skill. Bring release fixes back into `develop` so the branches stay
-aligned. Do not push ordinary feature work directly to `main`.
+For a desktop release, prepare the version in an ordinary PR. Use the release
+skill to start from an exact commit on `main`. The pipeline publishes the
+verified candidate automatically after signing and finalization.
 
 ## Navigation
 

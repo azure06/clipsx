@@ -1,23 +1,17 @@
 # Release and platform validation
 
-A release runs through automated checks, saved builds, packaging, local Windows
-signing, final verification and one maintainer merge approval. The maintainer tests the
-final installers/updater before approving publication. Approval records who
-authorized the exact files; it does not claim automated execution of manual tests.
+Start a release from an exact commit on main. The pipeline builds, packages and
+notarizes that revision, then waits for the local Windows signing submission.
+After final verification, it publishes the same files as Latest.
 
 ```mermaid
 flowchart LR
-    App[App or build recipe change] --> Build[Build and automated tests]
-    Build --> Save[Immutable saved build]
-    Save --> Prepare[Package and sign from trusted main]
-    Retry[Retry explicit build ID] --> Prepare
-    Save -.-> Symbols[Independent symbol upload]
-    Prepare --> Win[Local Windows SimplySign]
-    Win --> Final[Finalize exact inventory]
-    Final --> Test[Verify hashes and test installers]
-    Test --> Merge[Maintainer merges release PR]
-    Merge --> Publish[Publish certified files]
-    Publish --> Web[Website and updater discover release]
+    Version[Merge version and notes into main] --> Start[Dispatch with a main commit SHA]
+    Start --> Build[Build and verify the pinned source]
+    Build --> Prepare[Package and notarize]
+    Prepare --> Sign[Submit local Windows signature]
+    Sign --> Final[Verify installers and sign updater files]
+    Final --> Publish[Publish exact artifacts as Latest]
 ```
 
 ## Scope
@@ -39,21 +33,16 @@ Extension API v3.2 releases must certify durable Rewrite and local transformer j
 
 ## Build and publication
 
-Compilation and release preparation are separate. Keep app source and release
-tooling in this repository. Release packaging, readiness, certification and
-publication execute trusted default-branch scripts. Packaging takes an explicit
-successful build ID; it never compiles the app/frontend or runs application tests.
+Compilation and packaging are separate. Release tooling runs from trusted main.
+The selected source SHA stays fixed while ordinary PRs continue to merge.
 
-| Workflow / trigger                                                                                         | Result                                                                                                                      |
-| ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| **Build release app**: `release/<version>` push affecting app/build inputs; manual dispatch on that branch | Frontend checks and production frontend once; native tests and optimized compilation once per target; immutable saved build |
-| **Prepare release candidate**: successful build completion; manual dispatch on `main`                      | Download selected build; package/sign/notarize missing platforms; preserve successful outputs                               |
-| Local Windows helper                                                                                       | Package CI executable without recompilation; sign app, installer and uninstaller; upload and resume the controller            |
-| **Finalize release candidate**: dispatch on `main`                                                         | Verify Windows installation and original executable; finalize complete inventory and updater signatures                     |
-| **Verify release for merge**: finalized candidate and exact release PR head | Verify final signatures and files, save a hash-bound readiness proof, enable maintainer merge |
-| **Release controls**: manual dispatch on `main` with PR number                                              | Refresh the PR panel, retry its failed stage or explicitly prepare/select a successful build                                  |
-| Release PR merge into `main`                                                                               | Publish the certified existing draft and tag the merged commit; no rebuild/re-sign                                          |
-| Ordinary merges or tag pushes                                                                              | No desktop release build/publication                                                                                        |
+| Stage | Trigger and outcome |
+| --- | --- |
+| **Build release app** | Dispatch on main with a full source SHA. CI saves the checked platform builds. |
+| **Prepare release candidate** | Runs after a successful build. A manual dispatch can resume packaging from the saved build ID. |
+| **Windows signing** | Run the command in the preparation summary. The helper uploads the signed installer and resumes the pipeline. |
+| **Finalize release candidate** | Runs when all platform packages and Windows signing are ready. Verifies Windows installation and produces the signed updater manifests. |
+| **Publish certified release** | Runs automatically after finalization, verifies the exact candidate, tags its source SHA and promotes the draft to Latest. |
 
 ### Implementation domains
 
@@ -78,42 +67,15 @@ No packaging phase invokes app/frontend compilation or application tests.
 
 ### Ordered operation
 
-1. On `develop`, run `node scripts/release/pipeline.mjs prepare-version <version>`.
-   It updates the five version/lock files and drafts notes from commits since the
-   latest merged production tag. Review the notes once; existing notes are preserved.
-   Run checks relevant to the changes, then create/push `release/<version>` and its PR.
-2. CI owns full release checks/builds. Preparation starts automatically after a
-   successful saved build. Duplicate preparation events reuse that exact build's
-   existing candidate, including finalized files.
-3. Open the release PR's single dashboard comment. It shows stage status/logs and
-   the copyable Windows signing command once the kit is registered. Connect
-   SimplySign and run it once; it downloads, signs, uploads and resumes the pipeline.
-4. Finalization starts only when all native packages, their evidence and the
-   Windows submission exist. Successful packages/signatures survive retries.
-5. Download/test the final installers and updater. When **Release readiness** is
-   green, merge the release PR. The human merge authorizes publication of the exact
-   verified candidate. There is no separate deployment approval. The publisher
-   records the merger and hashes, then promotes the existing signed files.
-6. For failures, follow **Release controls → Run workflow → main** from the panel,
-   enter its PR number and choose `retry`. It retries the failed stage without
-   repeating completed approval/jobs. `refresh` updates the panel. `prepare-latest`
-   explicitly prepares/selects a successful build after a source fix. Source or
-   build-input changes require a new build; packaging/signing/publication do not.
-
-Controller workflows require `contents: write`: GitHub hides draft releases from
-tokens without push access.
-
-Readiness Details links lead to the release PR rather than GitHub's temporary
-draft URLs. A controller failure updates the PR panel and fails the Actions run
-so its recovery action is visible in both places.
-
-Actions also provides **Re-run failed jobs** on each linked run. Preparation retries
-use `target=missing` to preserve completed platforms. Transient transport failures
-retry at most twice with bounded backoff; credential, signature and identity
-failures remain hard errors. Workflow requests are recorded before dispatch;
-uncertain dispatch failures require explicit retry instead of event-driven duplication.
-No LLM polling, persistent signing runner, custom dashboard or manual file upload
-is required. Use `verify-published` for read-only public verification.
+1. Prepare version files and notes on an ordinary branch with
+   `node scripts/release/pipeline.mjs prepare-version <version>`. Review and
+   merge the PR into main.
+2. Run **Build release app** on main with the full source SHA. Starting the
+   workflow authorizes publication after automated verification.
+3. In the preparation run summary, use the Windows signing command when the
+   kit is registered. Connect SimplySign first.
+4. Check the finalization run for the public release. A failed verification
+   stops promotion. Retry failed jobs using the same build or candidate ID.
 
 ### Routing and identity
 
@@ -145,79 +107,18 @@ Debug tests and production builds have separate profiles. Native matrix
 `fail-fast` is disabled. Artifacts expire after 30 days; expired/incomplete builds
 must be rebuilt rather than guessed or combined with another run.
 
-### Select and retry preparation
+### Recover a failed stage
 
-On GitHub Actions, choose **Prepare release candidate → Run workflow → main**.
-Enter the successful `build_run_id`. Leave `candidate_id` empty for a new candidate;
-enter the exact existing ID to resume it. `target=missing` preserves completed
-platforms. Explicitly select a platform (or `all`) to replace its bytes before
-finalization. Workflow summaries print the build, candidate and next action.
+Actions **Re-run failed jobs** reuses the same inputs. To resume packaging
+explicitly, run **Prepare release candidate** on main with the original saved
+build ID and candidate ID. Completed outputs are reused by default. If Windows
+signing succeeded but dispatch failed, retry submitting it from its workspace
+or dispatch **Finalize release candidate** with the candidate ID. Use **Publish
+certified release** with the same candidate ID to retry publication or readback.
 
-```sh
-gh workflow run release-prepare.yml --repo azure06/clipsx --ref main -f build_run_id=<build-id> -f candidate_id=<existing-candidate-id> -f target=missing -f pr_number=<release-pr>
-```
-
-After correcting release scripts, deploy them to `main`, then dispatch preparation
-against the same build/candidate. Successful Mac/Linux packages remain untouched
-when retrying missing platforms. Use a new dispatch on updated `main`: re-running
-an old Actions run retains that run's original tooling revision. Each newly prepared
-platform records the tooling revision that actually packaged it. Another build
-running or finishing does not supersede the
-selection. Failed compilation can use **Re-run failed jobs**; packaging retries
-use the preparation dispatch rather than restarting compilation.
-
-`pr_number` explicitly selects the candidate by writing the PR body's
-`clipsx-release-candidate` marker. Automatic preparation only fills an absent
-selection. Readiness/signing/certification/publication never discover the latest
-candidate or guess an ID. Release source must match the selected app inventory;
-docs and release tooling can differ. Certification includes the exact release PR.
-
-Finalized/certified candidates are immutable. A finalized retry verifies existing
-signatures/manifests instead of generating new ones or repeating Windows installed
-verification. Interrupted finalization reuses already verified signatures. Changed
-assets, notes or evidence invalidate certification and block publication.
-
-`Release readiness` passes ordinary PRs automatically. Release PRs report clear
-states for missing selection, packaging, Windows signing/finalization, installed
-certification, source/config mismatch or an orchestration error. Successful selected
-build coverage supplies their `CI` status without duplicate app testing on the PR.
-Trusted readiness classifies PR changes itself. Changed tooling and docs must
-pass the unprivileged CI workflow on the exact PR head before CI passes. CI
-completion refreshes readiness; privileged evaluation reads PR code only as data.
-Docs-only routing installs no application dependencies and compiles no verifier.
-
-### Documentation-only corrections
-
-The release-build workflow cancels an earlier run on the same branch when another
-push starts. If compilation is still running, commit documentation corrections
-locally and wait for that run to finish before pushing. A docs-only push then
-runs lightweight validation; it does not create a new saved application build.
-Keep the explicit successful build ID and select its candidate on the release PR.
-Readiness compares app inputs and requires documentation/tooling CI on the exact
-PR head, so documentation fixes can reuse those existing binaries.
-
-Use repository-local links for files in this repository and GitHub URLs for
-other repositories; CI does not check out sibling repositories. Before pushing:
-
-```sh
-node --input-type=module -e "import {execFileSync} from 'node:child_process'; import {checkDocuments} from './scripts/release/core/docs.mjs'; checkDocuments(execFileSync('git',['diff','--name-only','origin/main'],{encoding:'utf8'}).trim().split('\n'))"
-```
-
-### Release-note corrections
-
-Preparation accepts optional notes_ref (a commit or branch resolved once to an
-exact commit). New candidates otherwise use the explicitly selected release PR
-head, or the saved build source if no PR is supplied. Notes come from
-docs/releases/<version>.md and are hashed. An omitted retry reference preserves
-existing notes. An explicit reference can correct notes before finalization while
-leaving all completed packages intact:
-
-```sh
-gh workflow run release-prepare.yml --repo azure06/clipsx --ref main -f build_run_id=<build-id> -f candidate_id=<candidate-id> -f target=missing -f notes_ref=<commit-or-branch>
-```
-
-Finalized or certified candidates reject note changes. Make a new candidate if
-notes need correction after finalization; do not edit certified draft assets.
+App changes require a new candidate from a new source SHA. Notes come from the
+pinned source. After publication, ship fixes with a higher version so installed
+clients can update forward.
 
 ### Production configuration
 
@@ -319,9 +220,8 @@ installer, uninstaller and application must all be signed. NSIS signs its
 generated uninstaller under a temporary filename; the wrapper verifies each
 operation with Windows Authenticode, and hosted CI inspects the actual installed
 uninstaller. Do not infer its role from a temporary basename. The helper uploads
-the installer and resumes Release eligibility on main. The controller dispatches
-finalization only after all packages are ready. It does not
-need the Tauri updater private key.
+the installer. Finalization starts once all packages are ready. The local helper
+uses the Windows signing certificate.
 
 Finalization independently installs the package on a disposable hosted Windows
 runner, verifies certificate fingerprints and timestamps, and confirms that the
@@ -330,8 +230,7 @@ checksum/certificate fields and Tauri's fixed-width NSIS format marker. The
 installed marker must be NSIS; arbitrary code/data changes remain rejected. See
 [Tauri's pinned bundler implementation](https://github.com/tauri-apps/tauri/blob/tauri-cli-v2.11.4/crates/tauri-bundler/src/bundle.rs#L32). The helper
 uses its current PowerShell host so signing does not load incompatible modules
-from another PowerShell edition. This automated inspection does not replace manual
-native behavior and upgrade certification.
+from another PowerShell edition.
 
 If upload/dispatch fails, retain the helper workspace. Retry submission with:
 
@@ -361,45 +260,14 @@ claimed. The website validates published metadata and refreshes it at request
 time with a 30-second cache; no per-release web deployment or refresh webhook is
 needed after the capability's initial deployment.
 
-### Merge approval and publication
+### Automatic publication
 
-Download final packages and use the applicable checklist below on Windows, both
-Mac architectures and Linux/X11 for AppImage and Debian, including updater tests.
-When Release readiness passes, merge the release PR to authorize publication.
-There is no deployment approval gate, evidence URL form or platform confirmation.
-
-Before merge, Verify release for merge verifies final signatures and writes
-`merge-readiness.json`, binding candidate bytes, complete payload inventory,
-application inputs and exact PR head. The successful Release readiness status
-includes that proof's SHA-256. Only this lifecycle record and certification are
-excluded from the payload inventory to avoid self-referential hashes; ordinary
-extra files still invalidate the binding. The proof is reused for unchanged
-retries. Changing the PR head requires fresh verification; source or build-input
-changes still require a new build. The PR overview shows the next action,
-downloads and the exact signing command when its kit is ready; candidate IDs are
-filled from the selected candidate, never entered or guessed by the maintainer.
-
-After a human merges through existing branch protections, publication fetches the
-authoritative PR and the latest readiness status at or before merge. It requires
-that status to be successful, authored by github-actions[bot], and bound to the
-same proof. Bot merges, later statuses, changed selections and changed packages
-cannot approve publication. Schema-4 certification records the exact hashes,
-PR head, merge revision, human merger and merge time. It records authorization,
-not automatically performed manual tests. Retry reuses that recorded merge and
-never requests another approval for unchanged files. Legacy schema-2 and schema-3
-certifications remain verifiable under their original contracts.
-
-Publication verifies merged application inputs, final signatures and inventory,
-then tags the merged commit and promotes the existing draft. It never rebuilds or
-re-signs the application. Public manifests, hashes and signatures are checked
-before Sentry records the production deployment using the original binary source.
-Normal human merges trigger publication directly; the controller also explicitly
-dispatches a missing publication run, covering suppressed workflow-token events.
-
-For a failed publication, use Release controls with the merged PR number and
-`retry`, or rerun failed jobs in Publish certified release. An already-published
-matching release is verified rather than recreated. Conflicting tags/releases
-and older versions cannot replace the latest release.
+Successful finalization calls the trusted publisher with the candidate ID.
+It verifies the finalized candidate, pinned main source, notes, package hashes,
+signatures and updater manifests. It tags the pinned commit and publishes the
+draft only if the version is newer than every published stable version.
+Publication retries verify the same published release. GitHub serves the website
+and updater manifests from that release.
 
 ### Private pre-publication upgrade test
 
@@ -433,28 +301,13 @@ Use separate test user profiles/VMs to preserve real clipboard data.
 
 ### Infrastructure rollout
 
-Keep the existing required CI and Release readiness branch rules. No deployment
-environment is needed: the maintainer's protected release-PR merge is approval.
-Finalization has actions: write to dispatch the dashboard handoff explicitly;
-controllers need contents: write to see private drafts. These permissions do not
-merge release PRs on behalf of the maintainer.
+Merge tooling changes through ordinary CI and exercise publication using fixtures.
+Keep **CI** required on main. Remove the old required **Release readiness**
+status after cutover. A compatibility workflow supplies the status to ordinary
+PRs during the transition.
 
-1. Open an infrastructure-only PR to main. Compare tracked app-input inventories
-   with its base; preserve manifests, lockfiles, runtime code and updater settings.
-2. Run focused release tests on Windows and Linux, workflow lint, PowerShell
-   syntax, standalone verifier tests/lint and skill validation. Prove required
-   statuses on the exact PR head. Keep existing CI and Release readiness rules.
-3. Merge infrastructure before dispatching updated trusted workflows.
-4. Verify published files read-only, using the merged release PR number:
-
-   ```sh
-   node scripts/release/pipeline.mjs verify-published <merged-release-pr>
-   ```
-
-   This verifies certification, merged app inputs, tag, public manifests, hashes
-   and signatures. It cannot publish or record a Sentry deployment. Local verifier
-   prerequisites are the standalone release verifier and authenticated GitHub CLI.
-   Preparation/routing fixtures create no production tag or release.
+For releases archived under the PR-based flow, use
+`node scripts/release/pipeline.mjs verify-published <merged-release-pr>`.
 
 ### Focused infrastructure validation
 
@@ -501,7 +354,7 @@ already-passed checks without a new change, failure or unresolved concern.
 
 Release CI owns the complete production preflight on the committed source and
 lockfiles. A second full local release preflight is not a prerequisite for
-pushing a release branch. Use it when explicitly requested, reproducing a CI
+dispatching a production release. Use it when explicitly requested, reproducing a CI
 failure or validating an affected build recipe. Use Node 24 or newer.
 `rust-toolchain.toml` and CI pin Rust 1.99.0, including Clippy and rustfmt; update
 them together when upgrading the compiler. For local reproduction, install the
@@ -540,8 +393,8 @@ the release-only steps.
 
 The release build verifies the signed extension catalog and scans Git history.
 Audit tools use pinned prebuilt distributions; Rust caches distinguish PR/release
-trust and architectures. Updated advisory data is still fetched. Main/develop
-pushes do not duplicate PR checks. Packaging and later release operations reuse
+trust and architectures. Updated advisory data is still fetched. Pushes to
+`main` do not duplicate PR checks. Packaging and later release operations reuse
 the saved build and never repeat the app preflight. Run app-wide checks when app
 or compilation inputs change, and focused release checks for orchestration fixes.
 
@@ -710,9 +563,9 @@ path, then on the public release.
 
 ## Evidence and sign-off
 
-CI retains automated evidence with the candidate. The approval workflow records
-the exact files and human authorization automatically. Keep additional test notes
-when useful for diagnosing failures; uploading a separate report is optional.
+CI retains automated evidence with the candidate. Publication verifies the
+artifact inventory and the pinned source. Keep additional test notes when useful
+for diagnosing failures.
 This reference is a checklist, not a record of completed tests.
 
 | Field       | Record                                                             |
@@ -723,7 +576,6 @@ This reference is a checklist, not a record of completed tests.
 | Evidence    | CI/test output, signing/notarization results, redacted diagnostics |
 | Decision    | Pass/fail, remaining blocker, evidence URL/path                    |
 
-Approve only when applicable checks pass and no unresolved release blocker or high-severity finding remains.
 Release notes state verified platforms/features, limitations, reset implications,
 and updater compatibility. Verify website download metadata after assets are public.
 

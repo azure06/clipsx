@@ -20,10 +20,9 @@ form and include only synthetic clipboard examples and sanitized diagnostics.
 
 ## Pull requests
 
-Create a focused branch from the latest `develop` and open the pull request
-against `develop`, unless the maintainer requests another target. Explain the
-problem, resulting behavior, relevant validation, and limitations using the PR
-template. Link an issue when applicable; small fixes do not require a separate issue.
+Create a focused branch from the latest `main` and open the pull request
+against `main`. Use the PR template to explain the problem, resulting behavior,
+validation, and limitations. Link an issue when applicable.
 
 The maintainer reviews contributions as time permits and may request changes
 before merging. Keep follow-up commits focused on the same problem. First-time

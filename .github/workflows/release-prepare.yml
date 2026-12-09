@@ -3,6 +3,7 @@ run-name: Prepare build ${{ inputs.build_run_id || github.event.workflow_run.id 
 on:
   workflow_run:
     workflows: [Build release app]
+    branches: [main]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -18,12 +19,6 @@ on:
         type: choice
         default: missing
         options: [missing, all, macos-arm64, macos-x64, linux-x64, windows-x64]
-      notes_ref:
-        description: Optional exact commit or branch for release notes; omitted retries preserve notes
-        type: string
-      pr_number:
-        description: Optional release PR to select this candidate explicitly
-        type: string
 permissions:
   contents: read
   actions: read
@@ -42,8 +37,6 @@ jobs:
     permissions:
       contents: write
       actions: read
-      pull-requests: write
-      statuses: write
     outputs:
       candidate-id: ${{ steps.select.outputs.candidate-id }}
       matrix: ${{ steps.select.outputs.matrix }}
@@ -65,9 +58,7 @@ jobs:
           BUILD_ID: ${{ inputs.build_run_id || github.event.workflow_run.id }}
           CANDIDATE_ID: ${{ inputs.candidate_id }}
           TARGET: ${{ inputs.target || 'missing' }}
-          NOTES_REF: ${{ inputs.notes_ref }}
-          PR_NUMBER: ${{ inputs.pr_number }}
-        run: node scripts/release/pipeline.mjs prepare "$BUILD_ID" "$CANDIDATE_ID" "$TARGET" "$PR_NUMBER" "$NOTES_REF"
+        run: node scripts/release/pipeline.mjs prepare "$BUILD_ID" "$CANDIDATE_ID" "$TARGET"
   package:
     needs: select
     if: needs.select.outputs.work == 'true'
@@ -220,11 +211,11 @@ jobs:
 
   stage:
     needs: [select, package]
-    if: always() && needs.select.result == 'success' && needs.select.outputs.work == 'true'
+    if: always() && needs.select.result == 'success' && needs.select.outputs.candidate-id != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: read
+      actions: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -235,12 +226,20 @@ jobs:
       - name: Map public release environment
         run: node scripts/release/core/environment.mjs
       - name: Retain successful outputs, including when another platform failed
+        if: needs.select.outputs.work == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_ID: ${{ needs.select.outputs.candidate-id }}
           PREPARATION_TARGET: ${{ inputs.target || 'missing' }}
         run: node scripts/release/pipeline.mjs stage-prepared "$CANDIDATE_ID" "$PREPARATION_TARGET"
       - name: Report preparation failure
+        if: needs.select.outputs.work == 'true'
         env:
           RESULT: ${{ needs.package.result }}
         run: test "$RESULT" = success
+      - name: Show signing instructions or start finalization
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_ID: ${{ needs.select.outputs.candidate-id }}
+          WINDOWS_SIGNING_CERT_THUMBPRINT: ${{ vars.WINDOWS_SIGNING_CERT_THUMBPRINT }}
+        run: node scripts/release/pipeline.mjs advance-trunk "$CANDIDATE_ID"

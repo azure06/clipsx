@@ -1,6 +1,6 @@
 {
   "productName": "ClipsX",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "identifier": "com.infiniti.clipsx",
   "build": {
     "beforeDevCommand": "npm run dev",

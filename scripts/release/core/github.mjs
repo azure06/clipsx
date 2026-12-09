@@ -37,12 +37,15 @@ export function api(path, method = 'GET', body) {
 }
 export const repoApi = (path, method, body) => api(`repos/${repository}/${path}`, method, body)
 export const releaseById = id => repoApi(`releases/${id}`)
-export function findCandidate(id) {
-  assert(/^\d+\.\d+\.\d+-\d+-\d+$/.test(id), 'Invalid candidate ID')
-  const releases = JSON.parse(
-    command('gh', ['api', `repos/${repository}/releases?per_page=100`, '--paginate', '--slurp'])
-  ).flat()
-  const release = releases.find(item => item.tag_name === `candidate-${id}`)
+export function findCandidate(id, includePublished = false) {
+  const match = /^(\d+\.\d+\.\d+)-\d+-\d+$/.exec(id)
+  assert(match, 'Invalid candidate ID')
+  const available = releases()
+  const release = available.find(item => item.tag_name === `candidate-${id}`)
+  if (!release && includePublished) {
+    const published = available.find(item => item.tag_name === `v${match[1]}` && !item.draft && !item.prerelease)
+    if (published) return published
+  }
   assert(release?.draft, 'Candidate staging draft was not found or is already published')
   return release
 }
