@@ -1,4 +1,5 @@
 import { ImageViewport } from './ImageViewport'
+import { MermaidDiagram } from './MermaidDiagram'
 import { guardPreviewFrameZoom } from '../../shared/previewPageZoom'
 import { Trans, useTranslation } from 'react-i18next'
 import i18n from '../../i18n/index'
@@ -971,7 +972,13 @@ const markdownChildrenToText = (children: ReactNode): string =>
       ? children
       : ''
 
-const MarkdownView = memo(function MarkdownView({ markdown }: { markdown: string }) {
+const MarkdownView = memo(function MarkdownView({
+  markdown,
+  theme,
+}: {
+  markdown: string
+  theme: 'light' | 'dark'
+}) {
   useTranslation()
 
   const components = useMemo(
@@ -1049,6 +1056,7 @@ const MarkdownView = memo(function MarkdownView({ markdown }: { markdown: string
       }: ComponentPropsWithoutRef<'code'> & { inline?: boolean }) => {
         const language = className?.match(/language-([\w-]+)/)?.[1]?.toLowerCase()
         const code = markdownChildrenToText(children).replace(/\n$/, '')
+        if (!inline && language === 'mermaid') return <MermaidDiagram source={code} theme={theme} />
         if (inline || !language) {
           return (
             <code
@@ -1068,7 +1076,7 @@ const MarkdownView = memo(function MarkdownView({ markdown }: { markdown: string
         )
       },
     }),
-    []
+    [theme]
   )
 
   return (
@@ -1129,7 +1137,9 @@ export const RenderModelView = memo(function RenderModelView({
     case 'code':
       return <CodeView language={model.language} text={model.text} />
     case 'markdown':
-      return <MarkdownView markdown={model.markdown} />
+      return <MarkdownView markdown={model.markdown} theme={appliedTheme} />
+    case 'mermaid':
+      return <MermaidDiagram source={model.source} theme={appliedTheme} standalone />
     case 'table':
       return <TableView {...model} />
     case 'tree':

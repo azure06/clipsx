@@ -59,6 +59,63 @@ afterEach(() => {
 })
 
 describe('RenderModelView', () => {
+  it('uses the isolated renderer for explicit Mermaid fences and keeps other code blocks', () => {
+    const markdown = '# Plan\n\n```mermaid\nflowchart LR\nA --> B\n```\n\n```txt\nexample\n```'
+    render(<RenderModelView presentation={presentation({ kind: 'markdown', markdown })} />)
+
+    expect(screen.getByRole('heading', { name: 'Plan' })).toBeInTheDocument()
+    const frame = screen.getByTitle('Mermaid diagram')
+    expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+    expect(frame.getAttribute('srcdoc')).toContain('mermaid-frame.js')
+    expect(frame.getAttribute('srcdoc')).not.toContain('flowchart')
+    expect(screen.getByText('example')).toBeInTheDocument()
+  })
+
+  it.each([
+    { kind: 'mermaid', source: 'flowchart LR\nA --> B' },
+    { kind: 'markdown', markdown: '```mermaid\nflowchart LR\nA --> B\n```' },
+  ] as const)('themes and controls the shared $kind frame', model => {
+    const clip = presentation(model)
+    const { rerender } = render(<RenderModelView presentation={clip} appliedTheme="light" />)
+    const lightFrame = screen.getByTitle<HTMLIFrameElement>('Mermaid diagram')
+    expect(lightFrame.getAttribute('srcdoc')).toContain('color-scheme:light')
+    rerender(<RenderModelView presentation={clip} appliedTheme="dark" />)
+    const frame = screen.getByTitle<HTMLIFrameElement>('Mermaid diagram')
+    expect(frame.getAttribute('srcdoc')).toContain('color-scheme:dark')
+    const frameWindow = frame.contentWindow!
+    const send = (data: object, source = frameWindow) =>
+      fireEvent(window, new MessageEvent('message', { data, source, origin: 'null' }))
+    send({ type: 'mermaid-zoom', scale: 0.5, fitted: true })
+    send({ type: 'mermaid-ready' })
+    expect(screen.getByLabelText('Zoom level')).toHaveTextContent('50%')
+    expect(screen.getByRole('button', { name: 'Fit' })).toBeDisabled()
+    send({ type: 'mermaid-zoom', scale: 1.5, fitted: false })
+    expect(screen.getByLabelText('Zoom level')).toHaveTextContent('150%')
+    send({ type: 'mermaid-zoom', scale: 4, fitted: false }, window)
+    expect(screen.getByLabelText('Zoom level')).toHaveTextContent('150%')
+    const postMessage = vi.spyOn(frameWindow, 'postMessage')
+    fireEvent.click(screen.getByRole('button', { name: 'Fit' }))
+    expect(postMessage).toHaveBeenCalledWith({ type: 'navigate', action: 'fit' }, '*')
+  })
+
+  it('keeps standalone Mermaid source available when the renderer fails', () => {
+    const source = 'flowchart LR\nA --> B'
+    const model = { kind: 'mermaid', source } as const
+    render(<RenderModelView presentation={presentation(model)} />)
+    const frame = screen.getByTitle<HTMLIFrameElement>('Mermaid diagram')
+    fireEvent(
+      window,
+      new MessageEvent('message', {
+        data: { type: 'mermaid-error' },
+        source: frame.contentWindow,
+        origin: 'null',
+      })
+    )
+    expect(screen.getByText('Could not render this diagram.')).toBeInTheDocument()
+    expect(renderModelText(model)).toBe(source)
+    expect(screen.queryByTitle('Mermaid diagram')).not.toBeInTheDocument()
+  })
+
   it('does not serialize an unchanged JSON preview again on parent updates', () => {
     const serialize = vi.fn(() => ({ text: 'large preview'.repeat(10_000) }))
     const value = { toJSON: serialize }

@@ -53,6 +53,9 @@ pub enum RenderModel {
     Markdown {
         markdown: String,
     },
+    Mermaid {
+        source: String,
+    },
     Table {
         columns: Vec<String>,
         rows: Vec<Vec<String>>,

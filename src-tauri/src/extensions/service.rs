@@ -328,11 +328,10 @@ impl ExtensionService {
         let error = (!cached).then(|| "The registry has not been checked yet.".into());
         let mut latest = std::collections::BTreeMap::<String, RegistryPackage>::new();
         if let Some(index) = &index {
-            for release in index
-                .packages
-                .iter()
-                .filter(|release| release.api_version == "^3.2")
-            {
+            for release in index.packages.iter().filter(|release| {
+                release.api_version == "^3.2"
+                    && release.package_id != super::BUILTIN_MERMAID_PACKAGE_ID
+            }) {
                 let replace = latest
                     .get(&release.package_id)
                     .is_none_or(|current| version_cmp(&release.version, &current.version).is_gt());
@@ -644,6 +643,7 @@ impl ExtensionService {
         epoch: Option<i64>,
     ) -> Result<ExtensionSummary> {
         crate::diagnostic!("extension.install.registry.begin");
+        super::ensure_installable_package(package_id)?;
         let index = self.registry().await?;
         let entry = index
             .find(package_id, version)
@@ -752,6 +752,7 @@ impl ExtensionService {
         crate::diagnostic!("extension.install.local.begin");
         let archive = fs::read(path).context("unable to read local extension package")?;
         let manifest = self.store.inspect(&archive)?;
+        super::ensure_installable_package(&manifest.package_id)?;
         Ok(summary_from_manifest(
             manifest,
             InstallSource::Developer,
@@ -761,8 +762,8 @@ impl ExtensionService {
     }
 
     pub async fn list(&self, repo: &HistoryRepository) -> Result<Vec<ExtensionSummary>> {
-        let rows = sqlx::query("SELECT i.package_id,i.version,i.source,i.enabled,s.status,i.relative_path FROM extension_installs i JOIN extension_runtime_state s ON s.extension_id=i.id ORDER BY i.package_id")
-            .fetch_all(&repo.pool).await?;
+        let rows = sqlx::query("SELECT i.package_id,i.version,i.source,i.enabled,s.status,i.relative_path FROM extension_installs i JOIN extension_runtime_state s ON s.extension_id=i.id WHERE i.package_id <> ? ORDER BY i.package_id")
+            .bind(super::BUILTIN_MERMAID_PACKAGE_ID).fetch_all(&repo.pool).await?;
         rows.into_iter()
             .map(|row| {
                 let source = match row.get::<String, _>(2).as_str() {
@@ -949,8 +950,8 @@ impl ExtensionService {
         repo: &HistoryRepository,
         kind: ContributionKind,
     ) -> Result<Vec<ActiveContribution>> {
-        let rows = sqlx::query("SELECT i.id,i.package_id,i.sha256,i.relative_path,i.source FROM extension_installs i JOIN extension_runtime_state s ON s.extension_id=i.id WHERE i.enabled=1 AND s.status='ready' ORDER BY i.package_id")
-            .fetch_all(&repo.pool).await?;
+        let rows = sqlx::query("SELECT i.id,i.package_id,i.sha256,i.relative_path,i.source FROM extension_installs i JOIN extension_runtime_state s ON s.extension_id=i.id WHERE i.enabled=1 AND s.status='ready' AND i.package_id <> ? ORDER BY i.package_id")
+            .bind(super::BUILTIN_MERMAID_PACKAGE_ID).fetch_all(&repo.pool).await?;
         let mut values = Vec::new();
         for row in rows {
             let package = self.store.load(Path::new(&row.get::<String, _>(3)))?;

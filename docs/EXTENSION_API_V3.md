@@ -74,6 +74,9 @@ input or a named output:
 ```
 
 ClipsX renders typed content and always retains an Output preview fallback.
+Markdown output (`text/markdown`) uses the built-in Markdown preview. Explicit
+`mermaid` fences render offline in an isolated frame, with the original source
+available if a diagram fails to render.
 The host owns result controls. Automatic work never copies or pastes. The job
 snapshots its view, labels and controls, so they survive uninstall.
 

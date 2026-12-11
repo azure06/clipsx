@@ -268,6 +268,7 @@ impl ExtensionPackageStore {
 
         let contents = unpack(archive)?;
         let manifest = ExtensionManifest::parse(required(&contents, "clipsx-extension.toml")?)?;
+        super::ensure_installable_package(&manifest.package_id)?;
         if let Some(entry) = registry_entry {
             if manifest.package_id != entry.package_id
                 || manifest.version != entry.version

@@ -20,7 +20,8 @@ Free · No account · Local-first · Apache-2.0
 - Rewrite a copied message with local AI.
 - Format aware views: Markdown, JSON, dates, tables, URLs, colours, images, files and rich text.
 - Pins, favourites, notes, tags and keyboard friendly navigation. OCR where the platform provider is available.
-- Sandboxed WebAssembly extensions (Mermaid, JWT Inspector, Base64, Data Tools, Ask AI, Rewrite).
+- Built-in Markdown and Mermaid previews with light and dark themes, trackpad pinch zoom, and Fit for standalone and fenced diagrams.
+- Sandboxed WebAssembly extensions (JWT Inspector, Base64, Data Tools, Ask AI, Rewrite).
 
 ## Claude Code and Codex can search your clipboard (MCP)
 

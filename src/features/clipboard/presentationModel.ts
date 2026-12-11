@@ -7,6 +7,8 @@ export const renderModelText = (model: RenderModel): string | null => {
       return model.text
     case 'markdown':
       return model.markdown
+    case 'mermaid':
+      return model.source
     case 'rich_text':
       return model.plainText
     case 'semantic':

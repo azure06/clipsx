@@ -51,10 +51,27 @@ export function attachTrackpadGestures(
   const cancel = () => {
     origin = null
   }
+  const wheel = (event: WheelEvent) => {
+    if (origin || event.ctrlKey || event.metaKey) {
+      event.preventDefault()
+      if (origin) return
+      const value = current()
+      update(
+        zoomTransform(
+          value,
+          value.scale * Math.exp(-event.deltaY * 0.005),
+          point(event),
+          content,
+          viewport()
+        )
+      )
+    }
+  }
   const window = element.ownerDocument.defaultView
   element.addEventListener('gesturestart', start, { passive: false })
   element.addEventListener('gesturechange', change, { passive: false })
   element.addEventListener('gestureend', end, { passive: false })
+  element.addEventListener('wheel', wheel, { passive: false })
   window?.addEventListener('blur', cancel)
   return {
     active: () => origin !== null,
@@ -62,6 +79,7 @@ export function attachTrackpadGestures(
       element.removeEventListener('gesturestart', start)
       element.removeEventListener('gesturechange', change)
       element.removeEventListener('gestureend', end)
+      element.removeEventListener('wheel', wheel)
       window?.removeEventListener('blur', cancel)
       origin = null
     },

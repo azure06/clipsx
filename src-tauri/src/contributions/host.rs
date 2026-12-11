@@ -45,6 +45,7 @@ pub(crate) fn facet_presentation_priority(facet_id: &str) -> i32 {
         "core.contact.phone" => 100,
         "core.math.expression" => 90,
         "core.text.markdown" => 80,
+        "core.text.mermaid" => 85,
         "core.text.code" => 70,
         _ => 40,
     }
@@ -80,6 +81,7 @@ pub(crate) fn history_leading_for_view(
             "core.contact.phone" => "phone",
             "core.math.expression" => "sigma",
             "core.text.markdown" => "file_text",
+            "core.text.mermaid" => "code",
             "core.text.code" => "code",
             _ => "text",
         };
@@ -231,6 +233,7 @@ struct OriginalRenderer;
 struct TextRenderer;
 struct HtmlRenderer;
 struct MarkdownRenderer;
+struct MermaidRenderer;
 struct ImageRenderer;
 struct RichTextRenderer;
 struct FilesRenderer;
@@ -301,6 +304,23 @@ impl RendererContribution for MarkdownRenderer {
     fn render(&self, r: &RepresentationDetail, _: Option<&FacetDescriptor>) -> Result<RenderModel> {
         Ok(RenderModel::Markdown {
             markdown: r.text_value.clone().context("Markdown unavailable")?,
+        })
+    }
+}
+impl RendererContribution for MermaidRenderer {
+    fn descriptor(&self) -> RendererDescriptor {
+        renderer_descriptor("builtin.mermaid", "Mermaid", 85, false)
+    }
+    fn render(&self, r: &RepresentationDetail, _: Option<&FacetDescriptor>) -> Result<RenderModel> {
+        let source = r
+            .text_value
+            .as_ref()
+            .context("Mermaid source unavailable")?;
+        if !is_mermaid_source(source) {
+            bail!("Not a Mermaid definition");
+        }
+        Ok(RenderModel::Mermaid {
+            source: source.clone(),
         })
     }
 }
@@ -463,6 +483,7 @@ static ORIGINAL_RENDERER: OriginalRenderer = OriginalRenderer;
 static TEXT_RENDERER: TextRenderer = TextRenderer;
 static HTML_RENDERER: HtmlRenderer = HtmlRenderer;
 static MARKDOWN_RENDERER: MarkdownRenderer = MarkdownRenderer;
+static MERMAID_RENDERER: MermaidRenderer = MermaidRenderer;
 static IMAGE_RENDERER: ImageRenderer = ImageRenderer;
 static RICH_TEXT_RENDERER: RichTextRenderer = RichTextRenderer;
 static FILES_RENDERER: FilesRenderer = FilesRenderer;
@@ -479,6 +500,7 @@ fn renderer_registry() -> Vec<&'static dyn RendererContribution> {
         &TEXT_RENDERER,
         &HTML_RENDERER,
         &MARKDOWN_RENDERER,
+        &MERMAID_RENDERER,
         &IMAGE_RENDERER,
         &RICH_TEXT_RENDERER,
         &FILES_RENDERER,
@@ -579,6 +601,9 @@ impl DetectorContribution for MarkdownDetector {
     fn id(&self) -> &'static str {
         "core.text.markdown"
     }
+    fn version(&self) -> &'static str {
+        "2"
+    }
     fn name(&self) -> &'static str {
         "Markdown"
     }
@@ -587,6 +612,9 @@ impl DetectorContribution for MarkdownDetector {
             || s.text.starts_with('#')
             || s.text.contains("**")
             || s.text.contains("```")
+            || s.text
+                .lines()
+                .any(|line| line.trim_start().starts_with("~~~"))
     }
     fn detect(&self, s: &TextSource) -> Vec<DetectedFacet> {
         if self.candidate(s) {
@@ -600,6 +628,71 @@ impl DetectorContribution for MarkdownDetector {
         }
     }
 }
+struct MermaidDetector;
+impl DetectorContribution for MermaidDetector {
+    fn id(&self) -> &'static str {
+        "core.text.mermaid"
+    }
+    fn name(&self) -> &'static str {
+        "Mermaid"
+    }
+    fn candidate(&self, s: &TextSource) -> bool {
+        is_mermaid_source(&s.text)
+    }
+    fn detect(&self, s: &TextSource) -> Vec<DetectedFacet> {
+        if !self.candidate(s) {
+            return vec![];
+        }
+        vec![DetectedFacet {
+            id: self.id(),
+            name: self.name(),
+            payload: json!({"schemaVersion":1}),
+        }]
+    }
+}
+
+fn is_mermaid_source(source: &str) -> bool {
+    if source.len() > 50_000 {
+        return false;
+    }
+    let mut lines = source.trim_start_matches('\u{feff}').lines().map(str::trim);
+    let mut header = lines.find(|line| !line.is_empty());
+    if header == Some("---") {
+        if lines.find(|line| *line == "---").is_none() {
+            return false;
+        }
+        header = lines.next();
+    }
+    let Some(header) = header
+        .into_iter()
+        .chain(lines)
+        .find(|line| !line.is_empty() && !line.starts_with("%%"))
+    else {
+        return false;
+    };
+    let mut words = header.split_whitespace();
+    match words.next() {
+        Some("flowchart" | "graph") => words.next().is_none_or(|direction| {
+            matches!(
+                direction.trim_end_matches(';'),
+                "TB" | "TD" | "BT" | "LR" | "RL"
+            )
+        }),
+        Some("pie") => words
+            .next()
+            .is_none_or(|word| matches!(word, "showData" | "title")),
+        Some("journey" | "gantt" | "mindmap" | "timeline" | "kanban") => words.next().is_none(),
+        Some(
+            "sequenceDiagram" | "classDiagram" | "stateDiagram-v2" | "stateDiagram" | "erDiagram"
+            | "quadrantChart" | "requirementDiagram" | "gitGraph" | "C4Context" | "C4Container"
+            | "C4Component" | "C4Dynamic" | "C4Deployment" | "zenuml" | "sankey-beta"
+            | "xychart-beta" | "block-beta" | "packet-beta" | "architecture-beta" | "radar-beta"
+            | "treemap-beta",
+        ) => true,
+        _ => false,
+    }
+}
+
 struct TableDetector;
 impl DetectorContribution for TableDetector {
     fn id(&self) -> &'static str {
@@ -858,6 +951,7 @@ static JSON: JsonDetector = JsonDetector;
 static URL: UrlDetector = UrlDetector;
 static DATE: DateDetector = DateDetector;
 static MARKDOWN: MarkdownDetector = MarkdownDetector;
+static MERMAID: MermaidDetector = MermaidDetector;
 static TABLE: TableDetector = TableDetector;
 static EMAIL: EmailDetector = EmailDetector;
 static COLOR: ColorDetector = ColorDetector;
@@ -868,7 +962,8 @@ static PATH: PathDetector = PathDetector;
 static SECRET: SecretDetector = SecretDetector;
 fn detectors() -> Vec<&'static dyn DetectorContribution> {
     vec![
-        &JSON, &URL, &DATE, &MARKDOWN, &TABLE, &EMAIL, &COLOR, &CODE, &MATH, &PHONE, &PATH, &SECRET,
+        &JSON, &URL, &DATE, &MARKDOWN, &MERMAID, &TABLE, &EMAIL, &COLOR, &CODE, &MATH, &PHONE,
+        &PATH, &SECRET,
     ]
 }
 
@@ -1070,7 +1165,7 @@ fn validate_facet(facet: &DetectedFacet, detector: &dyn DetectorContribution) ->
 }
 
 pub async fn facets(repo: &HistoryRepository, clip_id: &str) -> Result<Vec<FacetDescriptor>> {
-    let rows=sqlx::query("SELECT f.facet_id,d.display_name,f.source_representation_id,f.detector_id,f.detector_version,f.payload_json FROM content_clip_facets f JOIN content_facet_definitions d ON d.id=f.facet_id WHERE f.clip_id=? ORDER BY f.facet_id,CASE WHEN f.detector_id='core.security.secret' THEN 0 ELSE 1 END").bind(clip_id).fetch_all(&repo.pool).await?;
+    let rows=sqlx::query("SELECT f.facet_id,d.display_name,f.source_representation_id,f.detector_id,f.detector_version,f.payload_json FROM content_clip_facets f JOIN content_facet_definitions d ON d.id=f.facet_id WHERE f.clip_id=? AND f.facet_id NOT LIKE ? ORDER BY f.facet_id,CASE WHEN f.detector_id='core.security.secret' THEN 0 ELSE 1 END").bind(clip_id).bind(format!("{}.%", crate::extensions::BUILTIN_MERMAID_PACKAGE_ID)).fetch_all(&repo.pool).await?;
     let mut facets: Vec<FacetDescriptor> = rows
         .into_iter()
         .map(|r| {
@@ -1346,6 +1441,7 @@ pub async fn views(
             "core.contact.phone" => ("builtin.key_value", "phone"),
             "core.math.expression" => ("builtin.key_value", "math"),
             "core.text.markdown" => ("builtin.markdown", "markdown"),
+            "core.text.mermaid" => ("builtin.mermaid", "mermaid"),
             "core.text.code" => ("builtin.key_value", "code"),
             _ if extension_claims_facet(
                 &claimed_extension_facets,
@@ -1938,6 +2034,41 @@ mod tests {
             .unwrap();
         detect_clip(&repo, &clip_id).await.unwrap();
         (temp, repo, extensions, clip_id)
+    }
+
+    #[tokio::test]
+    async fn standalone_mermaid_has_a_builtin_preview_and_original_source() {
+        let source = "%% comment\nflowchart LR\nA --> B";
+        assert!(is_mermaid_source(source));
+        assert!(!is_mermaid_source("graph of today's results"));
+        assert!(!is_mermaid_source("pie is ready"));
+        assert!(!is_mermaid_source(
+            "# Plan\n```mermaid\nflowchart LR\nA --> B\n```"
+        ));
+        let (_temp, repo, extensions, clip_id) = resolver_fixture(vec![CapturedRepresentation {
+            format_key: "mime:text/plain".into(),
+            canonical_mime_type: Some("text/plain".into()),
+            native_type: None,
+            platform: "windows".into(),
+            capture_priority: 1,
+            payload: CapturedPayload::Text(source.into()),
+        }])
+        .await;
+        let views = views(&repo, &extensions, &clip_id).await.unwrap();
+        let diagram = views
+            .views
+            .iter()
+            .find(|view| view.renderer_id == "builtin.mermaid")
+            .unwrap();
+        assert_eq!(views.primary_view_id, diagram.id);
+        assert!(views
+            .views
+            .iter()
+            .any(|view| view.renderer_id == "builtin.text"));
+        assert!(matches!(
+            render(&repo, &extensions, &clip_id, &diagram.renderer_id, &diagram.source_id, diagram.facet_id.as_deref()).await.unwrap(),
+            RenderModel::Mermaid { source: rendered } if rendered == source
+        ));
     }
 
     #[tokio::test]
