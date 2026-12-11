@@ -86,7 +86,19 @@ describe('RenderModelView', () => {
     const send = (data: object, source = frameWindow) =>
       fireEvent(window, new MessageEvent('message', { data, source, origin: 'null' }))
     send({ type: 'mermaid-zoom', scale: 0.5, fitted: true })
-    send({ type: 'mermaid-ready' })
+    send({ type: 'mermaid-ready', width: 200, height: 120 })
+    if (model.kind === 'markdown') {
+      expect(frame.parentElement).toHaveClass('border')
+      expect(frame.style.aspectRatio).toBe('200 / 120')
+      expect(frame.style.maxHeight).toBe('120px')
+      send({ type: 'mermaid-ready', width: 200, height: 800 })
+      expect(frame.style.aspectRatio).toBe('200 / 800')
+      expect(frame.style.maxHeight).toBe('384px')
+    } else {
+      expect(frame.parentElement).not.toHaveClass('border')
+      expect(frame.style.aspectRatio).toBe('')
+      expect(frame.style.maxHeight).toBe('')
+    }
     expect(screen.getByLabelText('Zoom level')).toHaveTextContent('50%')
     expect(screen.getByRole('button', { name: 'Fit' })).toBeDisabled()
     send({ type: 'mermaid-zoom', scale: 1.5, fitted: false })

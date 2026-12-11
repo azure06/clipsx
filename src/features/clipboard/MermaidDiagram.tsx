@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '../../shared/components/ui/Button'
 import type { MermaidNavigation } from './mermaidViewport'
-import { MAX_ZOOM, MIN_ZOOM } from './viewportGeometry'
+import { MAX_ZOOM, MIN_ZOOM, type Size } from './viewportGeometry'
+
+const MAX_MARKDOWN_DIAGRAM_HEIGHT = 384
 
 function frameDocument(theme: 'light' | 'dark') {
   const script = new URL(`${import.meta.env.BASE_URL}mermaid-frame.js`, document.baseURI).href
@@ -47,13 +49,29 @@ function MermaidFrame({
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>(
     source.length > 50_000 ? 'failed' : 'loading'
   )
+  const [diagramSize, setDiagramSize] = useState<Size>()
   const [zoom, setZoom] = useState({ scale: 1, fitted: true })
   useEffect(() => {
     const onMessage = (event: MessageEvent<unknown>) => {
       if (event.source !== frame.current?.contentWindow || event.origin !== 'null') return
       const message = event.data
       if (!message || typeof message !== 'object' || !('type' in message)) return
-      if (message.type === 'mermaid-ready') setStatus('ready')
+      if (message.type === 'mermaid-ready') {
+        if (!('width' in message) || !('height' in message)) return
+        const { width, height } = message
+        if (
+          typeof width !== 'number' ||
+          typeof height !== 'number' ||
+          !Number.isFinite(width) ||
+          !Number.isFinite(height) ||
+          width <= 0 ||
+          height <= 0
+        ) {
+          return
+        }
+        setDiagramSize({ width, height })
+        setStatus('ready')
+      }
       if (message.type === 'mermaid-error') setStatus('failed')
       if (
         message.type === 'mermaid-zoom' &&
@@ -86,9 +104,10 @@ function MermaidFrame({
     </pre>
   )
   const label = t('preview.mermaid.diagram')
+  const embeddedSize = standalone ? undefined : diagramSize
   return (
     <div
-      className={`flex min-h-0 flex-col overflow-auto rounded-lg border border-slate-200/80 dark:border-white/10 ${standalone ? 'h-full' : ''}`}
+      className={`flex min-h-0 flex-col overflow-auto ${standalone ? 'h-full' : 'rounded-lg border border-slate-200/80 dark:border-white/10'}`}
     >
       {status === 'failed' ? (
         <>
@@ -148,7 +167,15 @@ function MermaidFrame({
             title={label}
             sandbox="allow-scripts"
             srcDoc={frameDocument(theme)}
-            className={`w-full border-0 ${standalone ? 'min-h-40 flex-1' : 'h-56'}`}
+            className={`w-full border-0 ${standalone ? 'min-h-40 flex-1' : 'h-auto min-h-24 shrink-0'}`}
+            style={
+              embeddedSize
+                ? {
+                    aspectRatio: `${embeddedSize.width} / ${embeddedSize.height}`,
+                    maxHeight: Math.min(embeddedSize.height, MAX_MARKDOWN_DIAGRAM_HEIGHT),
+                  }
+                : undefined
+            }
             onLoad={() => {
               if (sentSource.current) return
               sentSource.current = true

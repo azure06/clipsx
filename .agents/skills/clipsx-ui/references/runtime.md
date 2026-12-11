@@ -176,6 +176,9 @@ events are consumed once, and listeners are scoped to the canvas. Ordinary wheel
 input pans overflowing standalone visuals; embedded
 diagrams preserve document scrolling. Focused canvases support +/−, arrows, 0
 for Fit and 1 for 100%. Fit follows resizing; manual views retain their center.
+Standalone Mermaid uses the available preview pane without an outer border.
+Mermaid blocks in Markdown retain a border and size to their diagram and the
+document width within a bounded height.
 The cursor is normal when all content fits; grab/grabbing is used only when
 content overflows and can be panned. Touch pinch remains available while fitted.
 Host-owned expansion preserves the mounted viewport or custom-webview session,
