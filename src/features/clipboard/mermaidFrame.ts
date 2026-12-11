@@ -37,7 +37,9 @@ async function render(source: string, theme: 'light' | 'dark', standalone: boole
       link.removeAttributeNS('http://www.w3.org/1999/xlink', 'href')
     }
     const { width, height } = svg.viewBox.baseVal
-    if (width <= 0 || height <= 0) throw new Error('Expected diagram dimensions')
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+      throw new Error('Expected diagram dimensions')
+    }
     viewport.replaceChildren(svg)
     navigate = attachMermaidViewport(
       viewport,
@@ -48,7 +50,7 @@ async function render(source: string, theme: 'light' | 'dark', standalone: boole
         window.parent.postMessage({ type: 'mermaid-zoom', scale, fitted }, '*')
       }
     )
-    window.parent.postMessage({ type: 'mermaid-ready' }, '*')
+    window.parent.postMessage({ type: 'mermaid-ready', width, height }, '*')
   } catch {
     window.parent.postMessage({ type: 'mermaid-error' }, '*')
   }
