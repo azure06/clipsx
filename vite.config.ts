@@ -1,7 +1,41 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
+import { readFileSync } from 'node:fs'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
+import { build } from 'esbuild'
+
+function mermaidFrame(): Plugin {
+  const fileName = 'mermaid-frame.js'
+  let bundle: Promise<Uint8Array> | undefined
+  const source = () =>
+    (bundle ??= build({
+      entryPoints: [path.resolve(import.meta.dirname, 'src/features/clipboard/mermaidFrame.ts')],
+      bundle: true,
+      format: 'iife',
+      minify: true,
+      legalComments: 'inline',
+      banner: {
+        js: `/*! ${readFileSync(new URL('./node_modules/khroma/license', import.meta.url), 'utf8')} */`,
+      },
+      write: false,
+    }).then(result => result.outputFiles[0].contents))
+
+  return {
+    name: 'clipsx-mermaid-frame',
+    configureServer(server) {
+      server.middlewares.use('/' + fileName, (_request, response, next) => {
+        void source().then(contents => {
+          response.setHeader('Content-Type', 'application/javascript')
+          response.end(contents)
+        }, next)
+      })
+    },
+    async generateBundle() {
+      this.emitFile({ type: 'asset', fileName, source: await source() })
+    },
+  }
+}
 
 // https://vitejs.dev/config/
 const sentryPlugin =
@@ -17,7 +51,7 @@ const sentryPlugin =
     : null
 
 export default defineConfig({
-  plugins: [react(), sentryPlugin].filter(Boolean),
+  plugins: [react(), mermaidFrame(), sentryPlugin].filter(Boolean),
   clearScreen: false,
   server: {
     port: 5173,

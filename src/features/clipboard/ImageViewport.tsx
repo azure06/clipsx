@@ -105,27 +105,10 @@ function ImageCanvas({
       }
     )
     const wheel = (event: WheelEvent) => {
-      if (gestures.active()) {
-        event.preventDefault()
-        return
-      }
+      if (event.defaultPrevented) return
       const value = current.current
       const rect = element.getBoundingClientRect()
-      if (event.ctrlKey || event.metaKey) {
-        event.preventDefault()
-        setTransform(
-          zoomTransform(
-            value,
-            value.scale * Math.exp(-event.deltaY * 0.005),
-            { x: event.clientX - rect.left, y: event.clientY - rect.top },
-            content,
-            viewport
-          )
-        )
-      } else if (
-        content.width * value.scale > rect.width ||
-        content.height * value.scale > rect.height
-      ) {
+      if (content.width * value.scale > rect.width || content.height * value.scale > rect.height) {
         event.preventDefault()
         const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1
         setTransform(

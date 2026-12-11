@@ -54,6 +54,14 @@ pub const OFFICIAL_REGISTRY_URL: &str =
     "https://raw.githubusercontent.com/azure06/clipsx-registry/main/index.json";
 pub const OFFICIAL_REGISTRY_SIGNATURES_URL: &str =
     "https://raw.githubusercontent.com/azure06/clipsx-registry/main/index.signatures.json";
+pub(crate) const BUILTIN_MERMAID_PACKAGE_ID: &str = "infiniti.mermaid";
+
+pub(crate) fn ensure_installable_package(package_id: &str) -> anyhow::Result<()> {
+    if package_id == BUILTIN_MERMAID_PACKAGE_ID {
+        anyhow::bail!("Mermaid previews are built into ClipsX");
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

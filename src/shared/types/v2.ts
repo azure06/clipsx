@@ -185,6 +185,7 @@ export type RenderModel =
   | { kind: 'text'; text: string }
   | { kind: 'code'; language: string | null; text: string }
   | { kind: 'markdown'; markdown: string }
+  | { kind: 'mermaid'; source: string }
   | { kind: 'table'; columns: string[]; rows: string[][] }
   | { kind: 'tree'; value: unknown }
   | { kind: 'key_value'; entries: [string, string][] }

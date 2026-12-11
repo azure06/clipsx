@@ -307,6 +307,11 @@
     "sourceNote": "Note"
   },
   "preview": {
+    "mermaid": {
+      "diagram": "Mermaid diagram",
+      "failed": "Could not render this diagram.",
+      "source": "Diagram source"
+    },
     "moreActions": "More actions",
     "emptyCsv": "Empty CSV",
     "emailAddress": "Email Address",
