@@ -146,7 +146,8 @@ export function prepare(runId, id, target = 'missing', prNumber, notesRef) {
       assertIdentity(candidate)
       release = repoApi('releases', 'POST', {
         tag_name: candidate.stagingTag,
-        target_commitish: candidate.sourceRevision,
+        // Only the production tag must reference the pinned build commit.
+        target_commitish: candidate.branch === 'main' ? 'main' : candidate.sourceRevision,
         name: `Candidate ${candidate.id}`,
         body: `Build ${runId}; awaiting packaging and Windows signing.`,
         draft: true,

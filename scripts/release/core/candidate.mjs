@@ -95,10 +95,8 @@ export function verifySignature(file, signature, publicKey) {
 
 export function verifyFinalized(release, candidate) {
   validateInventory(candidate, verifiedFiles(release, candidate))
-  assert(
-    digest(downloadAsset(release, 'release-notes.md', directory)) === candidate.releaseNotesSha256,
-    'Release notes changed'
-  )
+  const notes = downloadAsset(release, 'release-notes.md', directory).toString('utf8')
+  assert(digest(notes) === candidate.releaseNotesSha256, 'Release notes changed')
   const signatures = {}
   for (const item of candidate.artifacts.filter(item => !item.file.endsWith('.dmg'))) {
     signatures[item.file] = downloadAsset(release, `${item.file}.sig`, directory)
@@ -113,11 +111,12 @@ export function verifyFinalized(release, candidate) {
   assertManifests(
     candidate,
     signatures,
-    downloadAsset(release, 'release-notes.md', directory).toString('utf8'),
+    notes,
     JSON.parse(downloadAsset(release, 'latest.json', directory)),
     JSON.parse(downloadAsset(release, 'downloads.json', directory)),
     downloadAsset(release, 'SHA256SUMS', directory).toString('utf8')
   )
+  return notes
 }
 
 export function completeInventory(release, candidate) {

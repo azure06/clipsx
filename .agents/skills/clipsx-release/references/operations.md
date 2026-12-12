@@ -273,8 +273,16 @@ Successful finalization calls the trusted publisher with the candidate ID.
 It verifies the finalized candidate, pinned main source, notes, package hashes,
 signatures and updater manifests. It tags the pinned commit and publishes the
 draft only if the version is newer than every published stable version.
-Publication retries verify the same published release. GitHub serves the website
-and updater manifests from that release.
+Candidate drafts use `main` as their staging target. The descriptor pins the
+build and publication uses that exact commit for the production tag. Set
+`RELEASE_PUBLISH_TOKEN` to a fine-grained token restricted to this repository
+with Contents and Workflows write permissions. Only the promotion request uses
+this token. GitHub requires Workflows write when the pinned commit differs from
+the default branch in workflow files.
+
+If promotion fails, dispatch **Publish certified release** for the same
+candidate ID after fixing access. Publication retries verify an already published
+release. GitHub serves the website and updater manifests from that release.
 
 ### Private pre-publication upgrade test
 

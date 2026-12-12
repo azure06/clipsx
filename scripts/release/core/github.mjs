@@ -23,19 +23,21 @@ export const services = { command: execute }
 export const command = (...args) => services.command(...args)
 const assetCache = new Map()
 export const clearAssetCache = () => assetCache.clear()
-export function api(path, method = 'GET', body) {
-  if (services.api) return services.api(path, method, body)
+export function api(path, method = 'GET', body, token) {
+  if (services.api) return services.api(path, method, body, token)
   const args = ['api', path, '--method', method]
   if (body !== undefined) args.push('--input', '-')
   const request = () =>
     command('gh', args, {
       input: body === undefined ? undefined : JSON.stringify(body),
+      ...(token && { env: { ...process.env, GH_TOKEN: token } }),
     })
   // Reads are safe to retry; dispatch/merge POSTs must never be repeated blindly.
   const output = method === 'GET' ? withTransientRetry(request) : request()
   return output.trim() ? JSON.parse(output) : null
 }
-export const repoApi = (path, method, body) => api(`repos/${repository}/${path}`, method, body)
+export const repoApi = (path, method, body, token) =>
+  api(`repos/${repository}/${path}`, method, body, token)
 export const releaseById = id => repoApi(`releases/${id}`)
 export function findCandidate(id, includePublished = false) {
   const match = /^(\d+\.\d+\.\d+)-\d+-\d+$/.exec(id)
