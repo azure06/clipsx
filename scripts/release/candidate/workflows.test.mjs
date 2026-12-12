@@ -5,12 +5,14 @@ import { readFileSync } from 'node:fs'
 const workflow = name =>
   readFileSync(new URL(`../../../.github/workflows/${name}.yml`, import.meta.url), 'utf8')
 
-test('a selected main commit builds and publishes only after finalization', () => {
+test('a versioned main commit builds and publishes only after finalization', () => {
   const start = workflow('release')
   assert.match(start, /workflow_dispatch/)
   assert.match(start, /git merge-base --is-ancestor/)
   assert.match(start, /source-sha:.*needs.source.outputs.sha/)
-  assert.doesNotMatch(start, /\bpush:/)
+  assert.match(start, /push:\s+branches: \[main\]\s+paths: \[package\.json\]/)
+  assert.match(start, /select-trunk-build/)
+  assert.match(start, /needs\.source\.outputs\.sha != ''/)
   const finalize = workflow('release-finalize')
   assert.match(finalize, /needs.finalize.result == 'success'/)
   assert.match(finalize, /uses: .\/\.github\/workflows\/release-publish.yml/)

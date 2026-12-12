@@ -114,7 +114,7 @@ export function prepare(runId, id, target = 'missing', prNumber, notesRef) {
     output('work', 'false')
     output('matrix', JSON.stringify({ include: [] }))
     summarize(
-      'Documentation/tooling push: no application build was requested; preparation skipped.'
+      'This run produced no new application build. Preparation skipped.'
     )
     return
   }

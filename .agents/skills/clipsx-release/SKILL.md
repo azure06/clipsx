@@ -7,18 +7,27 @@ description: Prepare desktop versions, start builds from main, and sign Windows 
 
 Read the relevant [operations](references/operations.md) section for the action.
 
-1. **Prepare:** on a short-lived branch, run
-   `node scripts/release/pipeline.mjs prepare-version <version>`. Review the
-   version files and notes and merge an ordinary PR into `main`.
-2. **Start:** dispatch **Build release app** on `main` with the full source SHA.
-   Starting this workflow authorizes publication after automated verification.
-   Dispatch only when the maintainer requests a release.
-3. **Sign Windows:** use the exact [signer](../../../scripts/release/sign-windows.ps1)
+1. **Merge app changes:** once required PR checks pass, merge the approved
+   change into `main`. Keep release preparation out of an already-green app PR.
+   When auto-merge is unavailable, watch the required checks and merge the
+   checked head as soon as the branch policy allows it.
+2. **Prepare the release:** from current `main`, run
+   `node scripts/release/pipeline.mjs prepare-version <version>` on a short-lived
+   branch. Open a version-only PR with the generated metadata and reviewed notes.
+   Once its targeted checks pass, merge it. The merge authorizes the release
+   and starts one production CI build on `main`.
+3. **Reuse the build:** identify the run for the exact merged SHA. The pipeline
+   packages its saved frontend and native executables without recompiling.
+   Dispatch **Build release app** only when the automatic build is missing and
+   the maintainer requested a release. Use **Prepare release candidate** with the
+   saved build run ID when packaging needs recovery.
+4. **Sign Windows:** use the exact [signer](../../../scripts/release/sign-windows.ps1)
    command in the preparation run summary after its kit is registered. SimplySign
    signs locally, and the helper uploads the submission. The pipeline then
    finalizes and publishes the exact artifacts automatically.
-4. **Recover:** use **Re-run failed jobs** or the stage's dispatch with the
-   existing build or candidate ID. App changes require a fresh pinned build.
+5. **Recover:** retry the specific failed job when the rest of the build passed.
+   Use the stage's dispatch with the existing build or candidate ID for later
+   failures. App changes require a fresh pinned build.
 
 ## Recovery rules
 

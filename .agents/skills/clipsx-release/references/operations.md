@@ -6,8 +6,8 @@ After final verification, it publishes the same files as Latest.
 
 ```mermaid
 flowchart LR
-    Version[Merge version and notes into main] --> Start[Dispatch with a main commit SHA]
-    Start --> Build[Build and verify the pinned source]
+    App[Merge an app PR after CI] --> Version[Merge the version-only PR]
+    Version --> Build[Build once in production CI on main]
     Build --> Prepare[Package and notarize]
     Prepare --> Sign[Submit local Windows signature]
     Sign --> Final[Verify installers and sign updater files]
@@ -38,7 +38,7 @@ The selected source SHA stays fixed while ordinary PRs continue to merge.
 
 | Stage | Trigger and outcome |
 | --- | --- |
-| **Build release app** | Dispatch on main with a full source SHA. CI saves the checked platform builds. |
+| **Build release app** | A version change on main starts production CI for that exact SHA. CI saves the checked platform builds. A manual dispatch can recover a missing build. |
 | **Prepare release candidate** | Runs after a successful build. A manual dispatch can resume packaging from the saved build ID. |
 | **Windows signing** | Run the command in the preparation summary. The helper uploads the signed installer and resumes the pipeline. |
 | **Finalize release candidate** | Runs when all platform packages and Windows signing are ready. Verifies Windows installation and produces the signed updater manifests. |
@@ -67,11 +67,13 @@ No packaging phase invokes app/frontend compilation or application tests.
 
 ### Ordered operation
 
-1. Prepare version files and notes on an ordinary branch with
-   `node scripts/release/pipeline.mjs prepare-version <version>`. Review and
-   merge the PR into main.
-2. Run **Build release app** on main with the full source SHA. Starting the
-   workflow authorizes publication after automated verification.
+1. Merge app PRs after their required checks pass. When ready to release,
+   prepare metadata and notes on an ordinary branch from main with
+   `node scripts/release/pipeline.mjs prepare-version <version>`.
+2. Merge the version-only PR after its targeted checks pass. This authorizes
+   publication and starts production CI from the exact merged SHA. Select that
+   run for packaging and recovery. Dispatch a build only if the automatic run
+   is missing. A duplicate dispatch reuses the active or retained build.
 3. In the preparation run summary, use the Windows signing command when the
    kit is registered. Connect SimplySign first.
 4. Check the finalization run for the public release. A failed verification
@@ -86,7 +88,10 @@ Unknown files are conservatively app inputs. Compilation workflows and build
 helpers are recipes: release-branch changes trigger a new build. Docs and
 packaging/signing/upload helpers skip expensive app checks. Ordinary PRs run
 application checks for app changes and focused tooling checks for infrastructure
-changes. Both routes report the aggregate required `CI` gate.
+changes. A version-only PR qualifies for targeted release-tooling and documentation
+checks when its metadata exactly matches the generated version changes and it
+adds the corresponding release notes. Any other app change receives full
+application CI. Every route reports the aggregate required `CI` gate.
 
 The app-input inventory contains tracked paths, modes and Git blobs, including
 new/deleted files. Its digest compares a saved build with release source; it is
@@ -109,7 +114,9 @@ must be rebuilt rather than guessed or combined with another run.
 
 ### Recover a failed stage
 
-Actions **Re-run failed jobs** reuses the same inputs. To resume packaging
+Retry an individual failed Actions job when the other build jobs passed. The
+saved inventory records which successful attempt completed the build separately
+from the frontend artifact generation used by all native jobs. To resume packaging
 explicitly, run **Prepare release candidate** on main with the original saved
 build ID and candidate ID. Completed outputs are reused by default. If Windows
 signing succeeded but dispatch failed, retry submitting it from its workspace
@@ -519,10 +526,10 @@ complete only when linked evidence identifies the artifact and result.
       recovery/uninstall; disclosed permissions, fresh consent, offline catalog.
 - [ ] **Extension UI:** bounds, focus, keyboard/screen-reader labels, theme/locale,
       teardown, loading/error recovery; no inherited main-webview commands.
-- [ ] **Package behaviour:** Ask AI Unicode URL bounds; Mermaid standalone/pie/
-      comments/init/front matter and Markdown, one themed Mermaid tab, hostile input
-      offline, source fallback and restored generic details on disable; other
-      catalog packages' declared operations.
+- [ ] **Mermaid preview:** standalone and fenced diagrams, light and dark themes,
+      zoom and pan, bounded Markdown height, source fallback, and offline rendering.
+- [ ] **Package behaviour:** Ask AI Unicode URL bounds and the declared operations
+      for each catalog package.
 - [ ] **Derived failures:** renderer/transform/provider/extension/OCR failures
       preserve originals; compact cache survives restart/scroll without WASM;
       malformed compact output falls back.

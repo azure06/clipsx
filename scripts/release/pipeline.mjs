@@ -22,6 +22,7 @@ const commands = {
   'prepare-version': ['./setup/version.mjs', 'prepareVersion', 1, 1],
   'publish-trunk': ['./publication/publish.mjs', 'publishTrunk', 1, 1],
   'check-trunk-version': ['./publication/publish.mjs', 'checkTrunkVersion', 1, 1],
+  'select-trunk-build': ['./build/select-trunk.mjs', 'selectTrunkBuild', 2, 2],
   'verify-published': ['./publication/publish.mjs', 'verifyPublishedCommand', 1, 1],
   'configure-public': ['./setup/public.mjs', 'configurePublic', 0, 0],
   'upgrade-feed': ['./testing/upgrade-feed.mjs', 'upgradeFeed', 1, 2],

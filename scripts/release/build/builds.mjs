@@ -68,7 +68,7 @@ export function verifyAuxiliary(checkpoint) {
     )
 }
 export function validateBuildDescriptor(candidate, run, artifacts) {
-  assertBuildRun(run, candidate.build.origin)
+  assertBuildRun(run, candidate.build.origin, candidate.build.validationAttempt)
   assert(
     inputsDigest(candidate.build.appInputs) === candidate.build.appInputsSha256,
     'Build app inventory changed'
@@ -103,27 +103,28 @@ export function loadBuild(runId, directory, existing) {
   if (existing) {
     validateBuildDescriptor(
       existing,
-      repoApi(`actions/runs/${runId}/attempts/${existing.build.origin.attempt}`),
+      repoApi(`actions/runs/${runId}/attempts/${existing.build.validationAttempt ?? existing.build.origin.attempt}`),
       artifacts
     )
     return existing
   }
   const ready = artifacts
-    .filter(item => /^build-ready-\d+$/.test(item.name))
-    .sort((a, b) => b.id - a.id)[0]
-  assert(ready && !ready.expired, 'Selected build is not ready or its artifacts expired')
-  downloadArtifact(ready, directory)
-  const candidate = readJson(join(directory, 'candidate.json'))
-  validateBuildDescriptor(
-    candidate,
-    repoApi(`actions/runs/${runId}/attempts/${candidate.build.origin.attempt}`),
-    artifacts
-  )
-  assert(
-    String(candidate.build.origin.runId) === String(runId),
-    'Build descriptor belongs to another run'
-  )
-  return candidate
+    .filter(item => !item.expired && /^build-ready-\d+$/.test(item.name))
+    .sort((a, b) => b.id - a.id)
+  for (const artifact of ready) {
+    const attempt = artifact.name.slice('build-ready-'.length)
+    const run = repoApi(`actions/runs/${runId}/attempts/${attempt}`)
+    if (run.status !== 'completed' || run.conclusion !== 'success') continue
+    downloadArtifact(artifact, directory)
+    const candidate = readJson(join(directory, 'candidate.json'))
+    validateBuildDescriptor(candidate, run, artifacts)
+    assert(
+      String(candidate.build.origin.runId) === String(runId),
+      'Build descriptor belongs to another run'
+    )
+    return candidate
+  }
+  throw new Error('Selected build has no successful, retained artifact inventory')
 }
 export function restorePlatform(candidate, platform, directory) {
   const origin = candidate.build.origin
@@ -215,6 +216,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     candidate.build.appInputs = appInputs(candidate.sourceRevision)
     candidate.build.appInputsSha256 = inputsDigest(candidate.build.appInputs)
+    candidate.build.validationAttempt = process.env.GITHUB_RUN_ATTEMPT
     writeFileSync('.release/candidate.json', encode(candidate))
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(

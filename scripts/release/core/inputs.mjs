@@ -3,6 +3,7 @@ import { appendFileSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assert, digest, encode } from './contracts.mjs'
+import { versionFiles, versionMetadata } from '../setup/version.mjs'
 
 // One conservative classification for routing and app-source equivalence.
 const appRoots = ['src/', 'src-tauri/', 'public/']
@@ -109,6 +110,24 @@ export function decisions(paths) {
 export function route(paths) {
   return paths.some(path => ['app', 'recipe'].includes(classify(path)))
 }
+
+export function versionOnly(paths, readBase, readHead) {
+  if (
+    paths.length !== versionFiles.length + 1 ||
+    !versionFiles.every(path => paths.includes(path))
+  ) return false
+  try {
+    const { version } = JSON.parse(readHead('package.json'))
+    const notes = `docs/releases/${version}.md`
+    if (!paths.includes(notes) || !readHead(notes).trim()) return false
+    const expected = versionMetadata(readBase, version)
+    const normalize = value => value.replaceAll('\r\n', '\n')
+    return versionFiles.every(path => normalize(expected[path]) === normalize(readHead(path)))
+  } catch {
+    // Any other changes take the full application route.
+    return false
+  }
+}
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'))
   const forced = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch'
@@ -118,13 +137,26 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     !before || /^0+$/.test(before)
       ? ['src/new-release']
       : git(['diff', '--name-only', '-z', before, after]).split('\0').filter(Boolean)
+  const metadataOnly =
+    Boolean(event.pull_request) &&
+    versionOnly(
+      paths,
+      path => git(['show', `${before}:${path}`]),
+      path => git(['show', `${after}:${path}`])
+    ) &&
+    git(['diff', '--raw', '--no-renames', before, after])
+      .trim()
+      .split('\n')
+      .every(line => /^:(?:000000|100644) 100644 /.test(line))
+  const checks = decisions(paths)
   appendFileSync(
     process.env.GITHUB_OUTPUT,
-    `build=${forced || route(paths)}\napp=${decisions(paths).app}\ntooling=${decisions(paths).tooling}\ndocs=${decisions(paths).docs}\n`
+    `build=${forced || route(paths)}\napp=${checks.app && !metadataOnly}\ntooling=${checks.tooling || metadataOnly}\ndocs=${checks.docs}\n`
   )
   console.log(
     encode({
       build: forced || route(paths),
+      metadataOnly,
       changes: paths.map(path => ({ path, kind: classify(path) })),
     })
   )
