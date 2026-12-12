@@ -58,7 +58,7 @@ export function publishTrunk(id) {
   assert(process.env.GITHUB_REF === 'refs/heads/main', 'Publish from trusted main workflow')
   command('git', ['merge-base', '--is-ancestor', candidate.sourceRevision, source(process.env.GITHUB_SHA)])
   const inventory = completeInventory(release, candidate)
-  verifyFinalized(release, candidate)
+  const notes = verifyFinalized(release, candidate)
   if (mode.operation === 'publish') {
     const current = assertCurrent({ release, candidate, bytes })
     assert(
@@ -66,7 +66,14 @@ export function publishTrunk(id) {
         encode(completeInventory(current, candidate)) === encode(inventory),
       'Candidate draft or assets changed during verification'
     )
-    promoteCandidate(releases, current, version, candidate.sourceRevision)
+    promoteCandidate(
+      releases,
+      current,
+      version,
+      candidate.sourceRevision,
+      notes,
+      process.env.RELEASE_PUBLISH_TOKEN
+    )
   }
   const published = releaseById(release.id)
   assert(published.tag_name === tag && !published.draft && !published.prerelease, 'Unexpected published release identity')
@@ -161,7 +168,7 @@ export function publish() {
   output('source-revision', candidate.sourceRevision)
 }
 
-function promoteCandidate(releases, release, version, revision) {
+function promoteCandidate(releases, release, version, revision, notes, token) {
   const tag = `v${version}`
   const tags = repoApi(`git/matching-refs/tags/${tag}`)
   assert(
@@ -170,14 +177,28 @@ function promoteCandidate(releases, release, version, revision) {
   )
   assertNewVersion(releases, version)
   // Updating the draft is retryable. Do not create a tag separately from publication.
-  repoApi(`releases/${release.id}`, 'PATCH', {
-    tag_name: tag,
-    target_commitish: revision,
-    name: `ClipsX ${tag}`,
-    prerelease: false,
-    draft: false,
-    make_latest: 'true',
-  })
+  try {
+    repoApi(
+      `releases/${release.id}`,
+      'PATCH',
+      {
+        tag_name: tag,
+        target_commitish: revision,
+        name: `ClipsX ${tag}`,
+        ...(notes !== undefined && { body: notes }),
+        prerelease: false,
+        draft: false,
+        make_latest: 'true',
+      },
+      token
+    )
+  } catch (error) {
+    if (notes === undefined || !/Resource not accessible by integration/.test(error.message)) throw error
+    throw new Error(
+      'GitHub denied release promotion. Check RELEASE_PUBLISH_TOKEN has Contents and Workflows write access to this repository, then retry publication for the same candidate.',
+      { cause: error }
+    )
+  }
 }
 
 function assertNewVersion(releases, version) {

@@ -9,6 +9,8 @@ on:
     secrets:
       SENTRY_AUTH_TOKEN:
         required: false
+      RELEASE_PUBLISH_TOKEN:
+        required: false
   workflow_dispatch:
     inputs:
       candidate_id:
@@ -52,6 +54,7 @@ jobs:
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_PUBLISH_TOKEN: ${{ secrets.RELEASE_PUBLISH_TOKEN }}
           CANDIDATE_ID: ${{ inputs.candidate_id }}
         run: node scripts/release/pipeline.mjs publish-trunk "$CANDIDATE_ID"
   sentry-release:
