@@ -68,7 +68,7 @@ export function assertIdentity(candidate) {
   )
 }
 
-export function assertBuildRun(run, origin) {
+export function assertBuildRun(run, origin, validationAttempt = origin.attempt) {
   assert(
     String(run.id) === String(origin.runId) &&
       run.head_sha === (origin.branch === 'main' ? origin.workflowRevision : origin.sourceRevision),
@@ -83,11 +83,18 @@ export function assertBuildRun(run, origin) {
     'Selected build must finish successfully'
   )
   assert(
-    run.event === 'workflow_dispatch' || (origin.branch !== 'main' && run.event === 'push'),
+    run.event === 'workflow_dispatch' ||
+      (run.event === 'push' &&
+        (origin.branch !== 'main' || origin.sourceRevision === origin.workflowRevision)),
     'PR builds cannot become release builds'
   )
   assert(run.path?.split('@')[0] === '.github/workflows/release.yml', 'Wrong build workflow')
-  assert(Number(run.run_attempt) === Number(origin.attempt), 'Invalid build attempt')
+  assert(
+    /^\d+$/.test(String(validationAttempt)) &&
+      Number(validationAttempt) >= Number(origin.attempt) &&
+      Number(run.run_attempt) === Number(validationAttempt),
+    'Invalid build attempt'
+  )
 }
 export function assertMutable(candidate, release) {
   assert(

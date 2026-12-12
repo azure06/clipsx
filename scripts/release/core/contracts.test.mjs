@@ -78,6 +78,16 @@ test('selected builds require successful repository-owned release workflow prove
     path: '.github/workflows/release.yml',
   }
   assertBuildRun(run, origin)
+  assertBuildRun({ ...run, run_attempt: 2 }, origin, 2)
+  nodeAssert.throws(() => assertBuildRun(run, { ...origin, attempt: 2 }, 1))
+  assertBuildRun(
+    { ...run, head_branch: 'main' },
+    { ...origin, branch: 'main', workflowRevision: origin.sourceRevision }
+  )
+  nodeAssert.throws(() => assertBuildRun(
+    { ...run, head_branch: 'main' },
+    { ...origin, branch: 'main', workflowRevision: 'c'.repeat(40) }
+  ))
   nodeAssert.throws(() => assertBuildRun({ ...run, run_attempt: 2 }, origin))
   for (const changed of [
     { head_sha: 'c'.repeat(40) },

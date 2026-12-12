@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { assert, versionPattern } from '../core/contracts.mjs'
 import { command } from '../core/github.mjs'
 
-const versionFiles = [
+export const versionFiles = [
   'package.json',
   'package-lock.json',
   'src-tauri/Cargo.toml',
@@ -14,9 +14,9 @@ const read = (root, path) => readFileSync(join(root, path), 'utf8')
 const json = (value, original) =>
   `${JSON.stringify(value, null, 2)}\n`.replaceAll('\n', original.includes('\r\n') ? '\r\n' : '\n')
 
-export function versionUpdates(root, version, subjects) {
+export function versionMetadata(readFile, version) {
   assert(versionPattern.test(version), 'Use a stable numeric version such as 0.1.10')
-  const files = Object.fromEntries(versionFiles.map(path => [path, read(root, path)]))
+  const files = Object.fromEntries(versionFiles.map(path => [path, readFile(path)]))
   const npm = JSON.parse(files['package.json'])
   const lock = JSON.parse(files['package-lock.json'])
   const tauri = JSON.parse(files['src-tauri/tauri.conf.json'])
@@ -54,6 +54,11 @@ export function versionUpdates(root, version, subjects) {
     /(\[\[package\]\]\r?\nname = "clipsx"\r?\nversion = ")[^"]+(".*$)/m,
     `$1${version}$2`
   )
+  return files
+}
+
+export function versionUpdates(root, version, subjects) {
+  const files = versionMetadata(path => read(root, path), version)
   const notesPath = `docs/releases/${version}.md`
   if (!existsSync(join(root, notesPath))) {
     const lines = subjects

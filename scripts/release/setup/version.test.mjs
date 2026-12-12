@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { versionUpdates } from './version.mjs'
+import { versionOnly } from '../core/inputs.mjs'
 
 test('one mechanical version update keeps all five manifests and locks aligned and preserves existing notes', () => {
   const root = mkdtempSync(join(tmpdir(), 'clipsx-version-'))
@@ -23,6 +24,17 @@ test('one mechanical version update keeps all five manifests and locks aligned a
     }
     for (const [path, content] of Object.entries(files)) writeFileSync(join(root, path), content)
     const updates = versionUpdates(root, '0.1.10', 'fix: preview\nfeat: navigation\n')
+    const paths = Object.keys(updates)
+    const before = path => files[path]
+    const after = path => updates[path]
+    assert(versionOnly(paths, before, after))
+    assert(!versionOnly([...paths, 'src/App.tsx'], before, after))
+    assert(!versionOnly(paths, before, path =>
+      path === 'package.json' ? updates[path].replace('1.2.3', '1.2.4') : updates[path]
+    ))
+    assert(!versionOnly(paths, before, path =>
+      path === 'docs/releases/0.1.10.md' ? '' : updates[path]
+    ))
     assert.equal(JSON.parse(updates['package.json']).version, '0.1.10')
     assert.match(updates['src-tauri/Cargo.toml'], /version = "0.1.10"/)
     assert.equal(JSON.parse(updates['package-lock.json']).packages[''].version, '0.1.10')

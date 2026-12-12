@@ -36,9 +36,10 @@ export function assertOrigin(candidate) {
   assertAppInputs(candidate, source(candidate.sourceRevision))
   assertBuildRun(
     repoApi(
-      `actions/runs/${candidate.build.origin.runId}/attempts/${candidate.build.origin.attempt}`
+      `actions/runs/${candidate.build.origin.runId}/attempts/${candidate.build.validationAttempt ?? candidate.build.origin.attempt}`
     ),
-    candidate.build.origin
+    candidate.build.origin,
+    candidate.build.validationAttempt
   )
   assert(
     inputsDigest(candidate.build.appInputs) === candidate.build.appInputsSha256,

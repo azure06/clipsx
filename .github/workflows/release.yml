@@ -1,5 +1,9 @@
 name: Build release app
+run-name: Build release ${{ inputs.source_sha || github.sha }}
 on:
+  push:
+    branches: [main]
+    paths: [package.json]
   workflow_dispatch:
     inputs:
       source_sha:
@@ -10,7 +14,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: desktop-build-${{ inputs.source_sha }}
+  group: desktop-build-${{ inputs.source_sha || github.sha }}
   cancel-in-progress: false
 jobs:
   source:
@@ -27,15 +31,16 @@ jobs:
           node-version: 24
       - id: source
         env:
-          SOURCE_SHA: ${{ inputs.source_sha }}
+          SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
           git merge-base --is-ancestor "$SOURCE_SHA" "$GITHUB_SHA"
-          node scripts/release/pipeline.mjs check-trunk-version "$SOURCE_SHA"
-          echo "sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          node scripts/release/pipeline.mjs select-trunk-build "$SOURCE_SHA" "$BEFORE_SHA"
   checks:
     needs: source
+    if: needs.source.outputs.sha != ''
     uses: ./.github/workflows/checks.yml
     with:
       release: true
@@ -66,7 +71,7 @@ jobs:
         run: node .tooling/scripts/release/build/builds.mjs ready
       - uses: actions/upload-artifact@v4
         with:
-          name: build-ready-${{ needs.checks.outputs.build-attempt }}
+          name: build-ready-${{ github.run_attempt }}
           path: .release/candidate.json
           include-hidden-files: true
           if-no-files-found: error
