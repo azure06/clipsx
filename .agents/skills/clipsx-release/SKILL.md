@@ -1,46 +1,33 @@
 ---
 name: clipsx-release
-description: Prepare desktop versions, start builds from main, and sign Windows packages for automated publication. Excludes ordinary app fixes and extension publication.
+description: Release ClipsX desktop from main using one production build, Windows signing, and automated publication. Excludes extension publication.
 ---
 
 # Desktop release operator
 
-Read the relevant [operations](references/operations.md) section for the action.
+1. **Merge.** When required CI passes, merge the checked app revision to `main`.
+   For a release, run `node scripts/release/pipeline.mjs prepare-version <version>`
+   on a short-lived branch from current `main`. Merge the version-only PR after
+   its targeted checks pass. Keep version prep out of an already-green app PR.
+2. **Build once.** A merged version change starts production CI for its exact
+   commit. Save its run ID. Dispatch a build only if the requested release has
+   no active or reusable build. PR checks validate changes; the production CI
+   run supplies the shipping artifacts.
+3. **Sign and publish.** Packaging uses the saved build. When the registered
+   Windows kit is ready, run the [signer](../../../scripts/release/sign-windows.ps1)
+   command from the preparation summary. Its upload starts final verification
+   and publication. Verify the public tag, source SHA, and Latest status.
 
-1. **Merge app changes:** once required PR checks pass, merge the approved
-   change into `main`. Keep release preparation out of an already-green app PR.
-   When auto-merge is unavailable, watch the required checks and merge the
-   checked head as soon as the branch policy allows it.
-2. **Prepare the release:** from current `main`, run
-   `node scripts/release/pipeline.mjs prepare-version <version>` on a short-lived
-   branch. Open a version-only PR with the generated metadata and reviewed notes.
-   Once its targeted checks pass, merge it. The merge authorizes the release
-   and starts one production CI build on `main`.
-3. **Reuse the build:** identify the run for the exact merged SHA. The pipeline
-   packages its saved frontend and native executables without recompiling.
-   Dispatch **Build release app** only when the automatic build is missing and
-   the maintainer requested a release. Use **Prepare release candidate** with the
-   saved build run ID when packaging needs recovery.
-4. **Sign Windows:** use the exact [signer](../../../scripts/release/sign-windows.ps1)
-   command in the preparation run summary after its kit is registered. SimplySign
-   signs locally, and the helper uploads the submission. The pipeline then
-   finalizes and publishes the exact artifacts automatically.
-5. **Recover:** retry the specific failed job when the rest of the build passed.
-   Use the stage's dispatch with the existing build or candidate ID for later
-   failures. App changes require a fresh pinned build.
+## Release monitoring
 
-## Recovery rules
+Check the current stage once when starting or resuming. Delegate waits to
+GitHub's downstream triggers and, when Windows signing is needed, use one
+bounded local watcher for the exact build and candidate. Have it report only
+signing readiness, a failure, or publication. Stop conversational polling
+while that watcher runs. Share the run link and state the last verified stage.
 
-- Reuse the selected build/candidate; retry only the failed or missing stage.
-  Never rebuild the app to retry packaging, signing, upload or publication.
-- Use the pipeline's identity, hash and signature checks. Do not duplicate them
-  with manual file-by-file inspection after a successful verified stage.
-- App/build-input or public configuration changes need a new build. Finalized
-  assets and notes are immutable; never mix candidates or overwrite publications.
-- For tooling fixes, preserve app inputs, updater keys and unrelated work. Run
-  affected tooling checks and merge trusted tooling before using it on `main`.
-  Use fixtures; do not create a production release just to test infrastructure.
-
-Commands, credentials, recovery details and test requirements live in the
-[operations reference](references/operations.md). Keys stay in their designated
-signing/CI stores; private updater fixtures must never enter production artifacts.
+On failure, retry the failed job or stage using the recorded build or candidate
+ID. Packaging, signing, and publication use the saved files. Rebuild only if
+the build inputs changed or the required artifacts are missing or expired.
+Keep signing keys in their existing stores. See [operations](references/operations.md)
+for the commands and verification requirements.

@@ -309,9 +309,8 @@ Use separate test user profiles/VMs to preserve real clipboard data.
 ### Infrastructure rollout
 
 Merge tooling changes through ordinary CI and exercise publication using fixtures.
-Keep **CI** required on main. Remove the old required **Release readiness**
-status after cutover. A compatibility workflow supplies the status to ordinary
-PRs during the transition.
+Keep **CI** required on main. Release readiness is verified after merge on the
+saved production artifacts.
 
 For releases archived under the PR-based flow, use
 `node scripts/release/pipeline.mjs verify-published <merged-release-pr>`.
