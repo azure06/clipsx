@@ -12,7 +12,7 @@ import {
   inputsDigest,
   assertPublicEnvironment,
 } from './inputs.mjs'
-import { selectedCandidate, assertMutable } from './contracts.mjs'
+import { assertMutable } from './contracts.mjs'
 
 test('routing classifies app, recipes, docs, packaging and unknown files conservatively', () => {
   for (const path of [
@@ -118,15 +118,7 @@ test('environment changes require a new build and finalized candidates cannot be
   assertMutable(candidate, { assets: [] })
   assert.throws(() => assertMutable({ ...candidate, finalizedAt: 'now' }, { assets: [] }))
   assert.throws(() => assertMutable(candidate, { assets: [{ name: 'certification.json' }] }))
-  assert.equal(
-    selectedCandidate('hello\n<!-- clipsx-release-candidate: 0.1.0-123-1 -->'),
-    '0.1.0-123-1'
-  )
-  assert.throws(() =>
-    selectedCandidate(
-      '<!-- clipsx-release-candidate: 0.1.0-123-1 --><!-- clipsx-release-candidate: 0.1.0-124-1 -->'
-    )
-  )
+
 })
 
 test('saved inventory keeps reclassified inputs and rejects changes, deletions and additions', t => {

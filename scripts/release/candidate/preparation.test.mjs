@@ -22,6 +22,7 @@ test('duplicate build completion reuses the exact prepared or finalized candidat
       undefined
     )
     finalize(f.candidate.id, f.windowsEvidence)
+    Object.assign(f.release, { tag_name: `v${f.candidate.version}`, draft: false, prerelease: false })
     const before = f.release.assets.map(asset => asset.digest)
     f.trace.length = 0
     assert(existingPreparation(f.candidate).candidate.finalizedAt)
@@ -76,7 +77,7 @@ test('packaging-tool corrections consume an explicit older build and preserve su
     assert(!f.trace.some(item => item.program === 'node' || item.program === 'cargo'))
     assert.throws(() => prepare('999', f.candidate.id, 'missing'), /another build/)
     artifacts[0].expired = true
-    assert.throws(() => prepare('100', f.candidate.id, 'missing', '', 'main'), /expired/)
+    assert.throws(() => prepare('100', f.candidate.id, 'missing'), /expired/)
     assert(!f.trace.some(item => item.program === 'gh' && item.args[1] === 'upload'))
   } finally {
     f.restore()

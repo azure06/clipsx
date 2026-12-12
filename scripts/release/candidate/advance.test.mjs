@@ -28,6 +28,7 @@ test('trunk finalization waits for all submissions and reuses an existing run', 
           head_repository: { full_name: 'azure06/clipsx' },
           path: '.github/workflows/release-finalize.yml',
           status: 'queued',
+          head_branch: 'main',
         })
         return
       }

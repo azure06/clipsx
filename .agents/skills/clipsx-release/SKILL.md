@@ -15,19 +15,18 @@ description: Release ClipsX desktop from main using one production build, Window
    run supplies the shipping artifacts.
 3. **Sign and publish.** Packaging uses the saved build. When the registered
    Windows kit is ready, run the [signer](../../../scripts/release/sign-windows.ps1)
-   command from the preparation summary. Its upload starts final verification
+   command shown in Release status. Its upload starts final verification
    and publication. Verify the public tag, source SHA, and Latest status.
 
 ## Release monitoring
 
-Check the current stage once when starting or resuming. Delegate waits to
-GitHub's downstream triggers and, when Windows signing is needed, use one
-bounded local watcher for the exact build and candidate. Have it report only
-signing readiness, a failure, or publication. Stop conversational polling
-while that watcher runs. Share the run link and state the last verified stage.
+Open [Release status](https://github.com/azure06/clipsx/actions/workflows/release-status.yml)
+on main with the original build run ID. Use `show` for an on-demand summary
+and `retry-failed` for failed post-build jobs. The summary links the stage runs
+and shows the local signing command when ready. GitHub starts downstream stages
+as inputs arrive.
 
-On failure, retry the failed job or stage using the recorded build or candidate
-ID. Packaging, signing, and publication use the saved files. Rebuild only if
-the build inputs changed or the required artifacts are missing or expired.
-Keep signing keys in their existing stores. See [operations](references/operations.md)
-for the commands and verification requirements.
+Packaging, signing and publication use the saved files. Rebuild only if the
+build inputs changed or the required artifacts are missing or expired. Keep
+signing keys in their existing stores. See [operations](references/operations.md)
+for recovery and verification requirements.

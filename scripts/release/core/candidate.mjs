@@ -6,6 +6,8 @@ import {
   assertIdentity,
   assertBuildRun,
   assertManifests,
+  assetName,
+  targets,
   digest,
   readJson,
   validateInventory,
@@ -144,4 +146,37 @@ export function completeInventory(release, candidate) {
     'GitHub asset digests are missing'
   )
   return inventory
+}
+
+export function finalizationReady(candidate, release) {
+  const platforms = ['macos-arm64', 'macos-x64', 'linux-x64']
+  const packages = targets
+    .filter(target => target.platform !== 'windows')
+    .flatMap(target => {
+      const name = assetName(candidate.version, target.suffix)
+      return target.platform === 'macos' ? [name, name.replace(/\.dmg$/, '.app.tar.gz')] : [name]
+    })
+  return Boolean(
+    candidate.windowsKitArtifact &&
+    platforms.every(platform => candidate.preparation?.[platform]) &&
+    packages.every(file =>
+      candidate.artifacts.some(
+        item =>
+          item.file === file &&
+          release.assets.some(
+            asset => asset.name === file && asset.digest === `sha256:${item.sha256}`
+          )
+      )
+    ) &&
+    platforms.every(platform =>
+      candidate.evidence.some(
+        item =>
+          item.file === `native-evidence-${platform}.json` &&
+          release.assets.some(
+            asset => asset.name === item.file && asset.digest === `sha256:${item.sha256}`
+          )
+      )
+    ) &&
+    release.assets.some(asset => asset.name === 'windows-submission.json')
+  )
 }

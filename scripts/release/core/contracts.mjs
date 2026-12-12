@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 
 export const repository = 'azure06/clipsx'
-export const readinessContext = 'Release readiness'
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 export const encode = value => `${JSON.stringify(value, null, 2)}\n`
 export const assert = (condition, message) => {
@@ -14,10 +13,7 @@ export const versionPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 
 export function validateVersion(branch, npmVersion, cargoVersion, tauriVersion) {
   assert(versionPattern.test(tauriVersion), 'Production releases require a stable numeric version')
-  assert(
-    branch === 'main' || branch === `release/${tauriVersion}`,
-    'Build from main or a historical release branch matching the version'
-  )
+  assert(branch === 'main', 'Build from main')
   assert(
     npmVersion === tauriVersion && cargoVersion === tauriVersion,
     'npm, Cargo and Tauri versions must match'
@@ -36,10 +32,7 @@ export function assertIdentity(candidate) {
     /^\d+$/.test(String(candidate.runId)) && /^\d+$/.test(String(candidate.runAttempt)),
     'Invalid workflow identity'
   )
-  assert(
-    candidate.branch === 'main' || candidate.branch === `release/${candidate.version}`,
-    'Candidate branch mismatch'
-  )
+  assert(candidate.branch === 'main', 'Candidate must originate from main')
   assert(
     candidate.id === `${candidate.version}-${candidate.runId}-${candidate.runAttempt}`,
     'Candidate ID mismatch'
@@ -54,14 +47,12 @@ export function assertIdentity(candidate) {
       /^\d+$/.test(String(candidate.build.origin.runId)),
     'Missing explicit build origin'
   )
-  if (candidate.branch === 'main') {
-    assert(
-      candidate.build.origin.branch === 'main' &&
-        /^[a-f0-9]{40}$/.test(candidate.build.origin.workflowRevision) &&
-        candidate.build.origin.workflowRevision === candidate.build.recipeRevision,
-      'Missing trusted main workflow revision'
-    )
-  }
+  assert(
+    candidate.build.origin.branch === 'main' &&
+      /^[a-f0-9]{40}$/.test(candidate.build.origin.workflowRevision) &&
+      candidate.build.origin.workflowRevision === candidate.build.recipeRevision,
+    'Missing trusted main workflow revision'
+  )
   assert(
     /^[a-f0-9]{64}$/.test(candidate.build.appInputsSha256),
     'Missing app input inventory identity'
@@ -71,11 +62,11 @@ export function assertIdentity(candidate) {
 export function assertBuildRun(run, origin, validationAttempt = origin.attempt) {
   assert(
     String(run.id) === String(origin.runId) &&
-      run.head_sha === (origin.branch === 'main' ? origin.workflowRevision : origin.sourceRevision),
+      run.head_sha === origin.workflowRevision,
     'Wrong build run/source'
   )
   assert(
-    run.head_repository?.full_name === repository && run.head_branch === origin.branch,
+    run.head_repository?.full_name === repository && run.head_branch === 'main' && origin.branch === 'main',
     'Build must originate from the recorded branch in this repository'
   )
   assert(
@@ -84,8 +75,7 @@ export function assertBuildRun(run, origin, validationAttempt = origin.attempt) 
   )
   assert(
     run.event === 'workflow_dispatch' ||
-      (run.event === 'push' &&
-        (origin.branch !== 'main' || origin.sourceRevision === origin.workflowRevision)),
+      (run.event === 'push' && origin.sourceRevision === origin.workflowRevision),
     'PR builds cannot become release builds'
   )
   assert(run.path?.split('@')[0] === '.github/workflows/release.yml', 'Wrong build workflow')
@@ -112,14 +102,6 @@ export function replacementNeeded(previous, next, platform, target = 'missing') 
   )
   return true
 }
-export function selectedCandidate(body = '') {
-  const selections = [
-    ...body.matchAll(/<!-- clipsx-release-candidate: (\d+\.\d+\.\d+-\d+-\d+) -->/g),
-  ]
-  assert(selections.length <= 1, 'Release PR has conflicting candidate selections')
-  return selections[0]?.[1]
-}
-
 export const targets = [
   {
     id: 'windows-x64',
@@ -335,21 +317,4 @@ export function publicationMode(releases, version) {
   if (!existing) return { operation: 'publish' }
   assert(!existing.draft && !existing.prerelease, 'Conflicting production release')
   return { operation: 'verify', release: existing }
-}
-
-export function candidateDraftMetadata(candidate, release, body) {
-  assertIdentity(candidate)
-  assert(
-    release.draft && release.tag_name === candidate.stagingTag,
-    'Unexpected candidate draft metadata'
-  )
-  // GitHub draft updates require an explicit tag; omission can create an untagged draft.
-  return {
-    tag_name: candidate.stagingTag,
-    target_commitish: release.target_commitish,
-    name: release.name,
-    body,
-    draft: true,
-    prerelease: true,
-  }
 }

@@ -1,4 +1,3 @@
-import { captureNotes, updateNotes } from './notes.mjs'
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { assertPublicEnvironment } from '../core/inputs.mjs'
@@ -35,7 +34,6 @@ import {
 import { directory, output, git, filesUnder, record, summarize } from '../core/context.mjs'
 import { fresh, assertCurrent } from '../core/candidate.mjs'
 import { checkedFrontend } from '../build/initialize.mjs'
-import { selectForPr } from './approval.mjs'
 import { stageWindows } from '../platforms/windows/operations.mjs'
 
 export function collect(platform, bundleDir) {
@@ -93,8 +91,9 @@ export function collect(platform, bundleDir) {
 export function existingPreparation(build) {
   for (const release of releases().filter(
     item =>
-      item.draft &&
-      item.tag_name.startsWith(`candidate-${build.version}-`) &&
+      (item.draft
+        ? item.tag_name.startsWith(`candidate-${build.version}-`)
+        : !item.prerelease && item.tag_name === `v${build.version}`) &&
       item.assets.some(asset => asset.name === 'candidate.json')
   )) {
     const { candidate } = loadCandidate(release, directory)
@@ -102,11 +101,11 @@ export function existingPreparation(build) {
       String(candidate.build?.origin.runId) === String(build.build.origin.runId) &&
       Number(candidate.build.origin.attempt) === Number(build.build.origin.attempt)
     )
-      return fresh(candidate.id)
+      return fresh(candidate.id, true)
   }
 }
 
-export function prepare(runId, id, target = 'missing', prNumber, notesRef) {
+export function prepare(runId, id, target = 'missing') {
   if (
     process.env.GITHUB_EVENT_NAME === 'workflow_run' &&
     !workflowArtifacts(runId).some(item => /^build-ready-\d+$/.test(item.name))
@@ -140,20 +139,21 @@ export function prepare(runId, id, target = 'missing', prNumber, notesRef) {
       candidate.createdAt = new Date().toISOString()
       candidate.preparation = {}
       source(candidate.sourceRevision)
-      const notes = captureNotes(candidate, notesRef, prNumber)
-      candidate.releaseNotesRevision = notes.revision
-      candidate.releaseNotesSha256 = notes.sha256
+      const notes = command('git', ['show', `${candidate.sourceRevision}:docs/releases/${candidate.version}.md`])
+      assert(notes.trim(), 'Release notes must not be empty')
+      candidate.releaseNotesRevision = candidate.sourceRevision
+      candidate.releaseNotesSha256 = digest(notes)
       assertIdentity(candidate)
       release = repoApi('releases', 'POST', {
         tag_name: candidate.stagingTag,
         // Only the production tag must reference the pinned build commit.
-        target_commitish: candidate.branch === 'main' ? 'main' : candidate.sourceRevision,
+        target_commitish: 'main',
         name: `Candidate ${candidate.id}`,
         body: `Build ${runId}; awaiting packaging and Windows signing.`,
         draft: true,
         prerelease: true,
       })
-      writeAsset(release, 'release-notes.md', notes.text, directory)
+      writeAsset(release, 'release-notes.md', notes, directory)
       writeAsset(release, 'candidate.json', candidate, directory)
     }
   }
@@ -162,15 +162,10 @@ export function prepare(runId, id, target = 'missing', prNumber, notesRef) {
     'Candidate belongs to another build'
   )
   assertPublicEnvironment(candidate)
-  if (candidate.branch === 'main') {
-    assert(!prNumber && !notesRef, 'Trunk candidate uses notes from its pinned commit')
-  }
   if (candidate.finalizedAt) {
-    assert(!notesRef, 'Finalized notes are immutable; prepare a different candidate to change them')
     output('candidate-id', candidate.id)
     output('work', 'false')
     output('matrix', JSON.stringify({ include: [] }))
-    selectForPr(candidate, release, prNumber)
     summarize(
       `Existing finalized candidate ${candidate.id} reused; no packaging or signing repeated.`
     )
@@ -178,13 +173,11 @@ export function prepare(runId, id, target = 'missing', prNumber, notesRef) {
   }
   assertMutable(candidate, release)
   if (id) loadBuild(runId, join(directory, 'build'), candidate)
-  if (id && notesRef) updateNotes(release, candidate, notesRef)
   const matrix = preparationTargets(candidate, target)
   writeFileSync(join(directory, 'candidate.json'), encode(candidate))
   output('candidate-id', candidate.id)
   output('matrix', JSON.stringify({ include: matrix }))
   output('work', String(matrix.length > 0))
-  selectForPr(candidate, release, prNumber)
   summarize(
     `## Candidate ${candidate.id}\nBuild: ${runId}\nApp source: ${candidate.sourceRevision}\nTargets to prepare: ${matrix.map(item => item.platform).join(', ') || 'none — saved outputs reused'}\nWindows: ${release.assets.some(item => item.name === 'windows-submission.json') ? 'uploaded' : 'awaiting local signing'}\n`
   )

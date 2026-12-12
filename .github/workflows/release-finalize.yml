@@ -25,7 +25,6 @@ jobs:
     outputs:
       finalized: ${{ steps.state.outputs.finalized }}
       published: ${{ steps.state.outputs.published }}
-      trunk: ${{ steps.state.outputs.trunk }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -112,7 +111,7 @@ jobs:
         run: node scripts/release/pipeline.mjs finalize "$CANDIDATE_ID" .release/native-evidence-windows-x64.json
   publish:
     needs: [state, finalize]
-    if: needs.finalize.result == 'success' && needs.state.outputs.trunk == 'true'
+    if: needs.finalize.result == 'success'
     uses: ./.github/workflows/release-publish.yml
     with:
       candidate_id: ${{ inputs.candidate_id }}
