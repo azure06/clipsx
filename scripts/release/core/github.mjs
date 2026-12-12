@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { assert, repository, encode, readinessContext, digest } from './contracts.mjs'
+import { assert, repository, encode, digest } from './contracts.mjs'
 import { withTransientRetry } from './retry.mjs'
 
 const execute = (program, args, options = {}) =>
@@ -101,14 +101,6 @@ export function writeAsset(release, name, value, directory) {
   )
     return
   upload(release, [path])
-}
-export function status(sha, state, description, targetUrl) {
-  repoApi(`statuses/${sha}`, 'POST', {
-    state,
-    context: readinessContext,
-    description: description.slice(0, 140),
-    target_url: targetUrl,
-  })
 }
 export function loadCandidate(release, directory) {
   const bytes = downloadAsset(release, 'candidate.json', directory)

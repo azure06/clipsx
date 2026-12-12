@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   assert,
+  assertMutable,
   createManifests,
-  candidateDraftMetadata,
   digest,
   readJson,
   validateInventory,
@@ -12,7 +12,6 @@ import {
   command,
   downloadAsset,
   releaseById,
-  repoApi,
   upload,
   writeAsset,
 } from '../core/github.mjs'
@@ -33,10 +32,7 @@ export function finalize(id, windowsEvidencePath) {
     summarize('Finalized assets verified and reused.')
     return
   }
-  assert(
-    !release.assets.some(item => item.name === 'certification.json'),
-    'Certified candidates are immutable'
-  )
+  assertMutable(candidate, release)
   const submission = JSON.parse(downloadAsset(release, 'windows-submission.json', directory))
   const windowsEvidence = readJson(windowsEvidencePath)
   assert(
@@ -112,9 +108,6 @@ export function finalize(id, windowsEvidencePath) {
   }
   candidate.finalizedAt = new Date().toISOString()
   writeAsset(release, 'candidate.json', candidate, directory)
-  if (candidate.branch !== 'main') {
-    repoApi(`releases/${release.id}`, 'PATCH', candidateDraftMetadata(candidate, release, notes))
-  }
   summarize(
     `Candidate ${id}; build ${candidate.build.origin.runId}. [Download final packages](${release.html_url}). Finalized packages and updater manifests are ready for publication.`
   )

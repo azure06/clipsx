@@ -1,0 +1,39 @@
+name: Release status
+run-name: Release status for build ${{ inputs.build_run_id }} (${{ inputs.mode }})
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: Run ID from Build release app
+        required: true
+        type: string
+      mode:
+        description: Show release status or retry the failed post-build jobs
+        type: choice
+        default: show
+        options: [show, retry-failed]
+permissions:
+  contents: write # GitHub requires push access to see draft releases.
+  actions: write
+concurrency:
+  group: release-status-${{ inputs.build_run_id }}
+  cancel-in-progress: false
+jobs:
+  status:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Show status or retry failed jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_ID: ${{ inputs.build_run_id }}
+          MODE: ${{ inputs.mode }}
+          WINDOWS_SIGNING_CERT_THUMBPRINT: ${{ vars.WINDOWS_SIGNING_CERT_THUMBPRINT }}
+        run: node scripts/release/pipeline.mjs release-status "$BUILD_ID" "$MODE"

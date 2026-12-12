@@ -1,4 +1,4 @@
-name: Publish certified release
+name: Publish release
 run-name: Publish candidate ${{ inputs.candidate_id }}
 on:
   workflow_call:

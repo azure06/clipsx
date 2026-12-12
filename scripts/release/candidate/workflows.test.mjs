@@ -22,13 +22,8 @@ test('a versioned main commit builds and publishes only after finalization', () 
   assert.doesNotMatch(publish, /pull_request:|environment:/)
 })
 
-test('readiness links stay on the release PR instead of expiring draft URLs', () => {
-  const readiness = readFileSync(new URL('./approval.mjs', import.meta.url), 'utf8')
-  assert.doesNotMatch(readiness, /release\.html_url/)
-})
-
 test('release stages have the push permission GitHub requires to read draft releases', () => {
-  for (const name of ['release-prepare', 'release-finalize', 'release-publish']) {
+  for (const name of ['release-prepare', 'release-finalize', 'release-publish', 'release-status']) {
     assert.match(workflow(name), /contents: write/)
   }
 })

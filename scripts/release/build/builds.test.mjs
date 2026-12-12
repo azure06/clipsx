@@ -45,7 +45,8 @@ test('selected build inventory stays valid independently of newer runs and rejec
     runId: '123',
     attempt: '1',
     sourceRevision: 'a'.repeat(40),
-    branch: 'release/0.1.0',
+    branch: 'main',
+    workflowRevision: 'a'.repeat(40),
   }
   const run = {
     id: 123,

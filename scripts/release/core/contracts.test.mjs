@@ -7,7 +7,6 @@ import {
   assertManifests,
   assetName,
   createManifests,
-  candidateDraftMetadata,
   digest,
   encode,
   publicationMode,
@@ -22,7 +21,7 @@ const fixture = () => {
     id: '0.1.0-123-1',
     stagingTag: 'candidate-0.1.0-123-1',
     version: '0.1.0',
-    branch: 'release/0.1.0',
+    branch: 'main',
     sourceRevision: 'a'.repeat(40),
     sourceTree: 'b'.repeat(40),
     runId: '123',
@@ -31,10 +30,12 @@ const fixture = () => {
       production: true,
       updaterPublicKey: 'key',
       appInputsSha256: 'c'.repeat(64),
+      recipeRevision: 'a'.repeat(40),
       origin: {
         runId: '123',
         sourceRevision: 'a'.repeat(40),
-        branch: 'release/0.1.0',
+        branch: 'main',
+        workflowRevision: 'a'.repeat(40),
         attempt: '1',
       },
     },
@@ -54,12 +55,12 @@ const fixture = () => {
 }
 
 test('release identity requires matching stable versions', () => {
-  nodeAssert.equal(validateVersion('release/0.1.0', '0.1.0', '0.1.0', '0.1.0'), '0.1.0')
+  nodeAssert.throws(() => validateVersion('release/0.1.0', '0.1.0', '0.1.0', '0.1.0'))
   nodeAssert.equal(validateVersion('main', '0.1.0', '0.1.0', '0.1.0'), '0.1.0')
   nodeAssert.throws(() => validateVersion('feature/app', '0.1.0', '0.1.0', '0.1.0'))
-  nodeAssert.throws(() => validateVersion('release/0.1.0', '0.1.1', '0.1.0', '0.1.0'))
+  nodeAssert.throws(() => validateVersion('main', '0.1.1', '0.1.0', '0.1.0'))
   nodeAssert.throws(() =>
-    validateVersion('release/0.1.0-rc.1', '0.1.0-rc.1', '0.1.0-rc.1', '0.1.0-rc.1')
+    validateVersion('main', '0.1.0-rc.1', '0.1.0-rc.1', '0.1.0-rc.1')
   )
 })
 
@@ -249,26 +250,6 @@ test('NSIS image identity permits only Tauri installer marker and Authenticode c
   const wrongFormat = Buffer.from(packaged)
   wrongFormat.write('__TAURI_BUNDLE_TYPE_VAR_MSI', 320)
   nodeAssert.throws(() => nsisImageDigest(wrongFormat, original.length, true))
-})
-
-test('draft metadata updates preserve candidate tag and never publish', () => {
-  const { candidate } = fixture()
-  const release = {
-    draft: true,
-    tag_name: candidate.stagingTag,
-    target_commitish: 'a'.repeat(40),
-    name: 'Candidate',
-  }
-  const metadata = candidateDraftMetadata(candidate, release, 'Final notes')
-  nodeAssert.equal(metadata.tag_name, candidate.stagingTag)
-  nodeAssert.equal(metadata.target_commitish, release.target_commitish)
-  nodeAssert.equal(metadata.body, 'Final notes')
-  nodeAssert.equal(metadata.draft, true)
-  nodeAssert.equal(metadata.prerelease, true)
-  nodeAssert.throws(() => candidateDraftMetadata(candidate, { ...release, draft: false }, 'notes'))
-  nodeAssert.throws(() =>
-    candidateDraftMetadata(candidate, { ...release, tag_name: 'untagged' }, 'notes')
-  )
 })
 
 test('future releases cannot reuse certification without installed Mac extension evidence', () => {

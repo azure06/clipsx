@@ -4,7 +4,6 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { githubFixture } from '../testing/github-fixture.mjs'
 import { finalize } from './finalize.mjs'
-import { updateNotes } from './notes.mjs'
 import { services, loadCandidate, downloadAsset } from '../core/github.mjs'
 import { assertCurrent } from '../core/candidate.mjs'
 import { digest, encode } from '../core/contracts.mjs'
@@ -50,23 +49,6 @@ test('finalization retries reuse signatures and assets without compilation or id
       f.candidate.artifacts.some(item => item.file === asset.name)
     ))
       assert.equal(transfers.filter(path => path.endsWith(`/${asset.id}`)).length, 1)
-  } finally {
-    f.restore()
-  }
-})
-test('explicit notes corrections preserve package bytes and reject finalized/certified updates', () => {
-  const f = githubFixture()
-  try {
-    const before = encode(f.candidate.artifacts)
-    updateNotes(f.release, f.candidate, 'main')
-    assert.equal(encode(f.candidate.artifacts), before)
-    assert.equal(f.candidate.releaseNotesSha256, digest('Corrected notes\n'))
-    assert.equal(f.candidate.releaseNotesRevision, f.candidate.sourceRevision)
-    f.candidate.finalizedAt = 'now'
-    assert.throws(() => updateNotes(f.release, f.candidate, 'main'), /immutable/)
-    delete f.candidate.finalizedAt
-    f.put('certification.json', {})
-    assert.throws(() => updateNotes(f.release, f.candidate, 'main'), /immutable/)
   } finally {
     f.restore()
   }

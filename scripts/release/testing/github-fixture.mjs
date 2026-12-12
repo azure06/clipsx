@@ -19,7 +19,7 @@ export function githubFixture() {
     id: '0.1.2-200-1',
     stagingTag: 'candidate-0.1.2-200-1',
     version: '0.1.2',
-    branch: 'release/0.1.2',
+    branch: 'main',
     sourceRevision: revision,
     sourceTree: 'b'.repeat(40),
     runId: '200',
@@ -32,11 +32,12 @@ export function githubFixture() {
     preparation: {},
     build: {
       production: true,
+      recipeRevision: revision,
       updaterPublicKey: readJson('src-tauri/tauri.conf.json').plugins.updater.pubkey,
       appInputs: appInputs(revision),
       appInputsSha256: inputsDigest(appInputs(revision)),
       publicEnvironment: publicEnvironment(),
-      origin: { runId: '100', attempt: '1', branch: 'release/0.1.2', sourceRevision: revision },
+      origin: { runId: '100', attempt: '1', branch: 'main', sourceRevision: revision, workflowRevision: revision },
     },
   }
   const release = {

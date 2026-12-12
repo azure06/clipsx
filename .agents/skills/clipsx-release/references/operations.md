@@ -40,20 +40,20 @@ The selected source SHA stays fixed while ordinary PRs continue to merge.
 | --- | --- |
 | **Build release app** | A version change on main starts production CI for that exact SHA. CI saves the checked platform builds. A manual dispatch can recover a missing build. |
 | **Prepare release candidate** | Runs after a successful build. A manual dispatch can resume packaging from the saved build ID. |
-| **Windows signing** | Run the command in the preparation summary. The helper uploads the signed installer and resumes the pipeline. |
+| **Windows signing** | Run the command in Release status. The helper uploads the signed installer and resumes the pipeline. |
 | **Finalize release candidate** | Runs when all platform packages and Windows signing are ready. Verifies Windows installation and produces the signed updater manifests. |
-| **Publish certified release** | Runs automatically after finalization, verifies the exact candidate, tags its source SHA and promotes the draft to Latest. |
+| **Publish release** | Runs automatically after finalization, verifies the exact candidate, tags its source SHA and promotes the draft to Latest. |
 
 ### Implementation domains
 
 The workflow YAML files stay directly in .github/workflows because Actions
-discovers them there. Their names and dispatch buttons remain unchanged.
+discovers them there.
 
 | Directory under scripts/release       | Owns                                                                               | Why separate                               |
 | ------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------ |
 | core                                  | Identity/contracts, app-input classification, public environment, GitHub transfers | Every phase uses the same rules            |
 | build                                 | Preflight, frontend integrity, immutable saved executables                         | Compilation ends here                      |
-| candidate                             | Preparation, notes, finalization, certification, readiness                         | One candidate lifecycle                    |
+| candidate                             | Preparation, finalization, release status and recovery                            | One candidate lifecycle                    |
 | platforms/windows and platforms/macos | OS signing, image identity, runtime checks                                         | OS details stay outside lifecycle logic    |
 | publication                           | Publish and read-only public verification                                          | Public promotion has separate side effects |
 | observability                         | Symbols and successful Sentry deployment                                           | Monitoring can retry independently         |
@@ -74,10 +74,10 @@ No packaging phase invokes app/frontend compilation or application tests.
    publication and starts production CI from the exact merged SHA. Select that
    run for packaging and recovery. Dispatch a build only if the automatic run
    is missing. A duplicate dispatch reuses the active or retained build.
-3. In the preparation run summary, use the Windows signing command when the
-   kit is registered. Connect SimplySign first.
-4. Check the finalization run for the public release. A failed verification
-   stops promotion. Retry failed jobs using the same build or candidate ID.
+3. Open **Release status** with the original build run ID. Use its signing
+   command when the kit is registered. Connect SimplySign first.
+4. Use the same status workflow to find the public release and see the links
+   to the stage runs.
 
 ### Routing and identity
 
@@ -85,7 +85,7 @@ No packaging phase invokes app/frontend compilation or application tests.
 source, public assets, Rust migrations/permissions/configuration, dependencies and
 lockfiles, compiler/frontend settings and production environment/CSP generators.
 Unknown files are conservatively app inputs. Compilation workflows and build
-helpers are recipes: release-branch changes trigger a new build. Docs and
+helpers are build recipes. Docs and
 packaging/signing/upload helpers skip expensive app checks. Ordinary PRs run
 application checks for app changes and focused tooling checks for infrastructure
 changes. A version-only PR qualifies for targeted release-tooling and documentation
@@ -114,14 +114,20 @@ must be rebuilt rather than guessed or combined with another run.
 
 ### Recover a failed stage
 
-Retry an individual failed Actions job when the other build jobs passed. The
-saved inventory records which successful attempt completed the build separately
-from the frontend artifact generation used by all native jobs. To resume packaging
-explicitly, run **Prepare release candidate** on main with the original saved
-build ID and candidate ID. Completed outputs are reused by default. If Windows
-signing succeeded but dispatch failed, retry submitting it from its workspace
-or dispatch **Finalize release candidate** with the candidate ID. Use **Publish
-certified release** with the same candidate ID to retry publication or readback.
+In [Release status](https://github.com/azure06/clipsx/actions/workflows/release-status.yml),
+select **Run workflow** on main and enter the original **Build release app**
+run ID. Use `show` to read current state and `retry-failed` to rerun failed
+post-build jobs and their dependents. Open the new run's **Summary** for stage
+links and the Windows signing command. Successful jobs are reused. The status
+workflow reads once and never starts a desktop build.
+
+If there is no run to retry, recover the missed handoff with the original IDs.
+Use **Prepare release candidate** with the saved build ID and default `missing`
+target. If the Windows installer was uploaded but finalization did not start,
+dispatch **Finalize release candidate** for the same candidate. If the signed
+installer upload failed, retry the submission from its signing workspace.
+If the original build itself failed, rerun its failed jobs from its Actions run
+to retain its successful build outputs.
 
 App changes require a new candidate from a new source SHA. Notes come from the
 pinned source. After publication, ship fixes with a higher version so installed
@@ -280,9 +286,10 @@ with Contents and Workflows write permissions. Only the promotion request uses
 this token. GitHub requires Workflows write when the pinned commit differs from
 the default branch in workflow files.
 
-If promotion fails, dispatch **Publish certified release** for the same
-candidate ID after fixing access. Publication retries verify an already published
-release. GitHub serves the website and updater manifests from that release.
+If promotion fails, fix access and retry through **Release status**. Manual
+**Publish release** accepts the same finalized candidate ID and can also verify
+an already published release. GitHub serves the website and updater manifests
+from that release.
 
 ### Private pre-publication upgrade test
 
@@ -320,8 +327,6 @@ Merge tooling changes through ordinary CI and exercise publication using fixture
 Keep **CI** required on main. Release readiness is verified after merge on the
 saved production artifacts.
 
-For releases archived under the PR-based flow, use
-`node scripts/release/pipeline.mjs verify-published <merged-release-pr>`.
 
 ### Focused infrastructure validation
 
