@@ -16,6 +16,7 @@ import {
   command,
   workflowArtifacts,
   downloadArtifact,
+  expandZip,
   downloadAsset,
   upload,
   writeAsset,
@@ -113,8 +114,20 @@ export function prepareWindows(id) {
     nsisImageDigest(executable) === candidate.windowsImages['clipsx.exe'].sha256,
     'NSIS executable identity changed'
   )
+  restoreWindowsKit(artifactPath, join(directory, 'source'))
   writeFileSync(join(directory, 'signing-candidate.json'), encode(candidate))
   console.log(candidate.id)
+}
+
+export function restoreWindowsKit(kit, source) {
+  expandZip(join(kit, 'source.zip'), source)
+  const release = join(source, 'src-tauri/target/x86_64-pc-windows-msvc/release')
+  const dist = join(source, 'dist')
+  mkdirSync(release, { recursive: true })
+  mkdirSync(dist, { recursive: true })
+  copyFileSync(join(kit, 'clipsx.exe'), join(release, 'clipsx.exe'))
+  copyFileSync(join(kit, 'tauri.auth.csp.conf.json'), join(source, 'src-tauri/tauri.auth.csp.conf.json'))
+  command('tar', ['-xzf', join(kit, 'frontend.tar.gz'), '-C', dist])
 }
 
 export function submitWindows(id, installer, evidencePath) {

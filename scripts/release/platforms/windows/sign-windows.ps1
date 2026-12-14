@@ -34,15 +34,7 @@ try {
     Push-Location $root
     try { & node $pipeline prepare-windows $CandidateId; if ($LASTEXITCODE -ne 0) { throw 'Candidate retrieval failed.' } } finally { Pop-Location }
     $candidate = Get-Content -LiteralPath (Join-Path $work 'signing-candidate.json') -Raw | ConvertFrom-Json
-    $kit = Join-Path $work 'windows-kit'
     $source = Join-Path $work 'source'
-    Expand-Archive -LiteralPath (Join-Path $kit 'source.zip') -DestinationPath $source
-    New-Item -ItemType Directory -Path (Join-Path $source 'src-tauri/target/x86_64-pc-windows-msvc/release') -Force | Out-Null
-    New-Item -ItemType Directory -Path (Join-Path $source 'dist') -Force | Out-Null
-    Copy-Item -LiteralPath (Join-Path $kit 'clipsx.exe') -Destination (Join-Path $source 'src-tauri/target/x86_64-pc-windows-msvc/release/clipsx.exe')
-    Copy-Item -LiteralPath (Join-Path $kit 'tauri.auth.csp.conf.json') -Destination (Join-Path $source 'src-tauri/tauri.auth.csp.conf.json')
-    & tar -xzf (Join-Path $kit 'frontend.tar.gz') -C (Join-Path $source 'dist')
-    if ($LASTEXITCODE -ne 0) { throw 'Frontend extraction failed.' }
     $env:CLIPSX_SIGNTOOL = [IO.Path]::GetFullPath($SignToolPath)
     $env:CLIPSX_CERT_THUMBPRINT = $CertificateThumbprint.ToUpperInvariant()
     $env:CLIPSX_SIGNING_LOG = Join-Path $work 'signing-log.jsonl'
