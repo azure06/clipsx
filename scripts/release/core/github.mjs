@@ -143,13 +143,8 @@ export function downloadArtifact(artifact, directory) {
 }
 export function expandZip(path, destination) {
   if (process.platform === 'win32') {
-    const quote = value => `'${value.replaceAll("'", "''")}'`
-    const script = `Expand-Archive -LiteralPath ${quote(path)} -DestinationPath ${quote(destination)} -Force`
-    command('powershell.exe', [
-      '-NoProfile',
-      '-EncodedCommand',
-      Buffer.from(script, 'utf16le').toString('base64'),
-    ])
+    mkdirSync(destination, { recursive: true })
+    command('tar', ['-xf', path, '-C', destination])
   } else command('unzip', ['-o', path, '-d', destination])
 }
 export const releases = () =>
