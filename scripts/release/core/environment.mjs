@@ -11,9 +11,12 @@ export function publicEnvironment(env = process.env) {
     VITE_SENTRY_DSN: env.SENTRY_DESKTOP_DSN ?? env.VITE_SENTRY_DSN ?? env.SENTRY_DSN ?? '',
   }
 }
+export function matchesPublicEnvironment(candidate, env = process.env) {
+  return encode(publicEnvironment(env)) === encode(candidate.build.publicEnvironment)
+}
 export function assertPublicEnvironment(candidate, env = process.env) {
   assert(
-    encode(publicEnvironment(env)) === encode(candidate.build.publicEnvironment),
+    matchesPublicEnvironment(candidate, env),
     'Production build variables changed; start a new build'
   )
 }

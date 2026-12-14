@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { assert, assertBuildRun, digest, encode, readJson } from '../core/contracts.mjs'
 import { command, repoApi, workflowArtifacts, downloadArtifact } from '../core/github.mjs'
 import { appInputs, inputsDigest } from '../core/inputs.mjs'
+import { releaseStatusUrl } from '../core/runs.mjs'
 
 export const platforms = {
   'macos-arm64': { target: 'aarch64-apple-darwin', os: 'macos-15', bundles: 'app,dmg' },
@@ -108,6 +109,12 @@ export function loadBuild(runId, directory, existing) {
     )
     return existing
   }
+  const saved = findRetainedBuild(runId, directory, artifacts)
+  assert(saved, 'Selected build has no successful, retained artifact inventory')
+  return saved
+}
+
+export function findRetainedBuild(runId, directory, artifacts = workflowArtifacts(runId)) {
   const ready = artifacts
     .filter(item => !item.expired && /^build-ready-\d+$/.test(item.name))
     .sort((a, b) => b.id - a.id)
@@ -117,6 +124,13 @@ export function loadBuild(runId, directory, existing) {
     if (run.status !== 'completed' || run.conclusion !== 'success') continue
     downloadArtifact(artifact, directory)
     const candidate = readJson(join(directory, 'candidate.json'))
+    // A newer inventory can outlive the frontend or an early matrix job.
+    const required = [
+      candidate.build.frontendArtifact,
+      ...Object.values(candidate.build.platforms).map(platform => platform.artifact),
+    ]
+    if (required.some(saved => !artifacts.some(item => !item.expired && item.id === saved.id)))
+      continue
     validateBuildDescriptor(candidate, run, artifacts)
     assert(
       String(candidate.build.origin.runId) === String(runId),
@@ -124,7 +138,6 @@ export function loadBuild(runId, directory, existing) {
     )
     return candidate
   }
-  throw new Error('Selected build has no successful, retained artifact inventory')
 }
 export function restorePlatform(candidate, platform, directory) {
   const origin = candidate.build.origin
@@ -221,7 +234,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `## ClipsX ${candidate.version} — Build ${origin.runId}\nSource: ${candidate.sourceRevision}\n\nAll four platforms passed. **Ready for packaging.**\n\nPrepare release with build_run_id=${origin.runId}.\n`
+        `## ClipsX ${candidate.version} — Build ${origin.runId}\nSource: ${candidate.sourceRevision}\n\nAll four platforms passed. Packaging starts automatically. Open [Release status](${releaseStatusUrl}) with build ID \`${origin.runId}\` for Windows signing and retries.\n`
       )
   } else throw new Error('Use builds.mjs record|ready')
 }

@@ -1,19 +1,29 @@
-import { output, summarize } from '../core/context.mjs'
+import { join } from 'node:path'
+import { directory, output, summarize } from '../core/context.mjs'
 import { assert } from '../core/contracts.mjs'
-import { command, repoApi, source, workflowArtifacts } from '../core/github.mjs'
+import { matchesPublicEnvironment } from '../core/environment.mjs'
+import { command, repoApi, source } from '../core/github.mjs'
+import { releaseStatusUrl, runUrl } from '../core/runs.mjs'
 import { checkTrunkVersion } from '../publication/publish.mjs'
+import { findRetainedBuild } from './builds.mjs'
 
 const versionAt = revision =>
   JSON.parse(command('git', ['show', `${source(revision)}:package.json`])).version
 
-export function reusableBuild(runs, revision, currentRun, artifacts) {
-  return runs.find(run =>
-    String(run.id) !== currentRun &&
-    run.display_title === `Build release ${revision}` &&
-    ((run.status !== 'completed' && Number(run.id) < Number(currentRun)) ||
-      (run.conclusion === 'success' &&
-        artifacts(run.id).some(item => !item.expired && /^build-ready-\d+$/.test(item.name))))
-  )
+export function reusableBuildId(runs, revision, currentRun, attempt, lookup = findRetainedBuild) {
+  const retained = id => {
+    const saved = lookup(id, join(directory, 'saved'))
+    return saved?.sourceRevision === revision && matchesPublicEnvironment(saved)
+  }
+  // Re-running all jobs keeps the run ID. Only a successful prior attempt can qualify.
+  if (Number(attempt) > 1 && retained(currentRun)) return currentRun
+  for (const run of runs) {
+    if (String(run.id) === String(currentRun) || run.display_title !== `Build release ${revision}`)
+      continue
+    if (run.status !== 'completed') {
+      if (Number(run.id) < Number(currentRun)) return run.id
+    } else if (retained(run.id)) return run.id
+  }
 }
 
 export function selectTrunkBuild(revision, before) {
@@ -25,10 +35,19 @@ export function selectTrunkBuild(revision, before) {
     }
   }
 
-  const { workflow_runs: runs } = repoApi('actions/workflows/release.yml/runs?branch=main&per_page=100')
-  const existing = reusableBuild(runs, revision, process.env.GITHUB_RUN_ID, workflowArtifacts)
+  const { workflow_runs: runs } = repoApi(
+    'actions/workflows/release.yml/runs?branch=main&per_page=100'
+  )
+  const existing = reusableBuildId(
+    runs,
+    revision,
+    process.env.GITHUB_RUN_ID,
+    process.env.GITHUB_RUN_ATTEMPT
+  )
   if (existing) {
-    summarize(`Reusing build ${existing.id} for ${revision}. No compilation requested.`)
+    summarize(
+      `Reusing [build ${existing}](${runUrl(existing)}) for ${revision}. No compilation requested. Use [Release status](${releaseStatusUrl}) with build ID \`${existing}\` for signing and retries.`
+    )
     return
   }
   checkTrunkVersion(revision)
