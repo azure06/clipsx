@@ -6,7 +6,7 @@ import { githubFixture } from '../testing/github-fixture.mjs'
 import { finalize } from './finalize.mjs'
 import { services, loadCandidate, downloadAsset } from '../core/github.mjs'
 import { assertCurrent } from '../core/candidate.mjs'
-import { digest, encode } from '../core/contracts.mjs'
+import { encode } from '../core/contracts.mjs'
 
 test('finalization retries reuse signatures and assets without compilation or identical downloads', () => {
   const f = githubFixture()

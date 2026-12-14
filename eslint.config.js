@@ -10,6 +10,7 @@ export default tseslint.config(
       'dist',
       'dist-ssr',
       '.release',
+      '.github/modernize/.runtime',
       'node_modules',
       'src-tauri/target',
       'src-tauri/gen',
