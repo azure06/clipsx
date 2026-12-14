@@ -13,7 +13,6 @@ import {
 import {
   command,
   source,
-  downloadAsset,
   loadCandidate,
   releaseById,
   releases as listReleases,
