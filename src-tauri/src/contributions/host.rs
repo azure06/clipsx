@@ -1645,61 +1645,76 @@ fn original(rep: &RepresentationDetail) -> RenderModel {
         },
     }
 }
-/// Deliberately small allowlist: no links, remote resources, forms, scripts, styles, or attributes.
-#[allow(dead_code)] // Kept as the host-owned sanitization boundary and covered by regression tests.
+/// The sandboxed preview cannot navigate. Clipboard consumers can follow safe links.
 pub fn sanitize_html(input: &str) -> String {
-    let mut out = String::new();
-    let mut rest = input;
-    while let Some(start) = rest.find('<') {
-        out.push_str(&html_escape(&rest[..start]));
-        let after = &rest[start + 1..];
-        let Some(end) = after.find('>') else {
-            out.push_str("&lt;");
-            out.push_str(&html_escape(after));
-            break;
-        };
-        let tag = after[..end].trim();
-        let name = tag
-            .trim_start_matches('/')
-            .split_whitespace()
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        if matches!(
-            name.as_str(),
-            "p" | "br"
-                | "strong"
-                | "b"
-                | "em"
-                | "i"
-                | "code"
-                | "pre"
-                | "ul"
-                | "ol"
-                | "li"
-                | "h1"
-                | "h2"
-                | "h3"
-                | "blockquote"
-                | "table"
-                | "thead"
-                | "tbody"
-                | "tr"
-                | "th"
-                | "td"
-        ) {
-            out.push('<');
-            if tag.starts_with('/') {
-                out.push('/')
+    sanitize_fragment(input, false)
+}
+
+pub(crate) fn sanitize_clipboard_html(input: &str) -> String {
+    sanitize_fragment(input, true)
+}
+
+fn sanitize_fragment(input: &str, links: bool) -> String {
+    use scraper::{ElementRef, Html};
+
+    fn append(parent: ElementRef<'_>, out: &mut String, links: bool, depth: usize) {
+        // Bound recursion for deeply nested, untrusted fragments.
+        if depth >= 64 {
+            return;
+        }
+        for child in parent.children() {
+            if let Some(text) = child.value().as_text() {
+                out.push_str(&html_escape(text));
+                continue;
             }
-            out.push_str(&name);
+            let Some(element) = ElementRef::wrap(child) else {
+                continue;
+            };
+            let name = element.value().name();
+            match name {
+                "script" | "style" | "template" | "noscript" | "svg" | "math" | "iframe" => {
+                    continue
+                }
+                "br" | "hr" => {
+                    out.push_str(if name == "br" { "<br>" } else { "<hr>" });
+                    continue;
+                }
+                "a" if links
+                    && element.attr("href").is_some_and(|href| {
+                        url::Url::parse(href)
+                            .is_ok_and(|url| matches!(url.scheme(), "http" | "https" | "mailto"))
+                    }) =>
+                {
+                    out.push_str("<a href=\"");
+                    out.push_str(&html_escape(element.attr("href").unwrap_or_default()));
+                    out.push_str("\">");
+                }
+                "p" | "div" | "strong" | "b" | "em" | "i" | "u" | "del" | "s" | "code" | "pre"
+                | "ul" | "ol" | "li" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote"
+                | "table" | "thead" | "tbody" | "tfoot" | "tr" | "th" | "td" => {
+                    out.push('<');
+                    out.push_str(name);
+                    out.push('>');
+                }
+                _ => {
+                    append(element, out, links, depth + 1);
+                    continue;
+                }
+            }
+            append(element, out, links, depth + 1);
+            out.push_str("</");
+            out.push_str(name);
             out.push('>');
         }
-        rest = &after[end + 1..];
     }
-    if !rest.is_empty() {
-        out.push_str(&html_escape(rest));
-    }
+
+    let mut out = String::new();
+    append(
+        Html::parse_fragment(input).root_element(),
+        &mut out,
+        links,
+        0,
+    );
     out
 }
 
@@ -1904,7 +1919,7 @@ mod tests {
         let safe = sanitize_html(
             "<form action=https://example.com><p onclick=x style=color:red>Hi <img src=https://example.com/x><script>x</script><style>y</style><strong>there</strong></p></form>",
         );
-        assert_eq!(safe, "<p>Hi xy<strong>there</strong></p>");
+        assert_eq!(safe, "<p>Hi <strong>there</strong></p>");
         assert!(!safe.contains("http"));
         assert!(!safe.contains("onclick"));
         assert!(!safe.contains("style="));

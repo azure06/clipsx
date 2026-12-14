@@ -1,6 +1,13 @@
 # Desktop interaction and diagnostics contracts
 
-Rust owns every clipboard write; the webview never uses the browser clipboard. Selected text copied from the host preview or its same-origin HTML/rich-text frames uses native plain-text output, without HTML. Empty selections keep their normal behavior. Explicit Copy actions retain their format policy; separate extension webviews own their selection handling. Keep host text in both English and Japanese catalogs with live language switching and interpolation. Do not translate command IDs, confirmation tokens, examples or user/package content.
+Rust owns every clipboard write. Rendered Markdown and same-origin HTML/rich-text
+preview selections supply visible text and a selected HTML fragment for native
+sanitization. Source and input selections supply literal text only. Empty
+selections keep their normal behavior. Explicit Copy actions retain their
+format policy. Separate extension webviews own their selection handling.
+Keep host text in both English and Japanese catalogs with live language
+switching and interpolation. Do not translate command IDs, confirmation
+tokens, examples or user/package content.
 
 ## Desktop startup
 
@@ -224,9 +231,9 @@ Tools groups operations by package and edits built-in/saved setups. Contextual
 actions remain accessible through Tools and user-pinned shortcuts; the preview
 has no separate Actions or Copy as menus. Pins remain device-local operation
 preferences: uninstall removes them; disablement hides them until enabled again.
-At clipboard write time, typed source text without a portable native format may
-gain an identical plain-text companion. Stored representations remain
-unchanged.
+At clipboard write time, typed source text may gain an identical plain-text
+companion. Result formats follow the [extension API](../../../../docs/EXTENSION_API_V3.md)
+regardless of formatted/source display. Stored representations remain unchanged.
 On Windows, a canonical PNG is reconstructed as both registered `PNG` and
 standard `CF_DIBV5` clipboard formats so native applications and browsers can
 consume the same image without changing the stored representation.
