@@ -5,13 +5,19 @@ description: Release ClipsX desktop from main using one production build, Window
 
 # Desktop release operator
 
+First check Latest, the version on main and recent **Build release app** runs.
+If the requested version is already in progress, continue from its original
+build ID. Retry only failed jobs on that run or the affected downstream stage.
+If it is already public, verify it and stop.
+
 1. **Merge.** When required CI passes, merge the checked app revision to `main`.
    For a release, run `node scripts/release/pipeline.mjs prepare-version <version>`
    on a short-lived branch from current `main`. Merge the version-only PR after
    its targeted checks pass. Keep version prep out of an already-green app PR.
 2. **Build once.** A merged version change starts production CI for its exact
    commit. Save its run ID. Dispatch a build only if the requested release has
-   no active or reusable build. PR checks validate changes; the production CI
+   no active or reusable build. Never rerun all jobs to recover a failed stage.
+   PR checks validate changes; the production CI
    run supplies the shipping artifacts.
 3. **Sign and publish.** Packaging uses the saved build. When the registered
    Windows kit is ready, run the [signer](../../../scripts/release/sign-windows.ps1)

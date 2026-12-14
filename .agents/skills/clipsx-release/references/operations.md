@@ -73,7 +73,10 @@ No packaging phase invokes app/frontend compilation or application tests.
 2. Merge the version-only PR after its targeted checks pass. This authorizes
    publication and starts production CI from the exact merged SHA. Select that
    run for packaging and recovery. Dispatch a build only if the automatic run
-   is missing. A duplicate dispatch reuses the active or retained build.
+   is missing. Duplicate dispatches reuse the active or retained build. A full
+   rerun also checks earlier successful attempts of the same run. Reuse requires
+   the same source and public environment, with the recorded frontend and
+   all four platform artifacts still available.
 3. Open **Release status** with the original build run ID. Use its signing
    command when the kit is registered. Connect SimplySign first.
 4. Use the same status workflow to find the public release and see the links
@@ -225,9 +228,10 @@ From the repository root:
 Optional `-SignToolPath` selects an SDK executable. `-WorkingDirectory` must name
 a fresh directory. The helper never deletes or reuses an existing directory.
 
-The helper downloads and verifies the exact packaging kit, restores its CI-built
-executable and frontend resources, installs locked packaging dependencies without
-lifecycle scripts, and runs `tauri bundle` rather than `tauri build`. A trusted
+The helper uses the system `tar.exe` for the downloaded kit, source ZIP and
+frontend archive. It verifies the packaging inputs before restoring the CI-built
+executable and frontend resources. It then installs locked packaging dependencies
+without lifecycle scripts and runs `tauri bundle`. A trusted
 SignTool wrapper timestamps and verifies each Authenticode operation. The
 installer, uninstaller and application must all be signed. NSIS signs its
 generated uninstaller under a temporary filename; the wrapper verifies each
