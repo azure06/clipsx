@@ -96,7 +96,6 @@ export function PreviewTransformMenu({
           transformerId: entry.transformer.id,
           parameters: entry.parameters,
           setupId: entry.setupId,
-          defaultView: 'result_only',
           requestId: crypto.randomUUID(),
           invocationToken: invocation?.token ?? null,
         },

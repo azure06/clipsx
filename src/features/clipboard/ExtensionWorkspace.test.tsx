@@ -547,7 +547,32 @@ describe('one durable transformation path', () => {
     )
   })
 
-  it('offers extension layouts while starting with the output preview', async () => {
+  it('opens Compare for a saved comparison run and keeps the user choice through refreshes', async () => {
+    const user = userEvent.setup()
+    const job = makePreviewJob({ defaultView: 'compare' })
+    const props = {
+      presentation: null,
+      canRegenerate: false,
+      onChanged: vi.fn(),
+      onQueued: vi.fn(),
+    }
+    const mounted = render(
+      <ExtensionResultTab {...props} job={{ ...job, status: 'pending', outputs: [] }} />
+    )
+    expect(invokeMock).not.toHaveBeenCalledWith('render_extension_result_source', {
+      jobId: job.jobId,
+    })
+    mounted.rerender(<ExtensionResultTab {...props} job={job} />)
+    expect(screen.getByRole('button', { name: 'Compare' })).toHaveAttribute('aria-pressed', 'true')
+    expect(invokeMock).toHaveBeenCalledWith('render_extension_result_source', { jobId: job.jobId })
+    expect(screen.getByText('Original')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Preview' }))
+    mounted.rerender(<ExtensionResultTab {...props} job={{ ...job }} />)
+    expect(screen.getByRole('button', { name: 'Preview' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByText('Original')).not.toBeInTheDocument()
+  })
+
+  it('uses the saved host comparison before an optional extension layout', async () => {
     const job: ExtensionJob = {
       jobId: 'job-2',
       clipId: 'clip-1',
@@ -573,7 +598,7 @@ describe('one durable transformation path', () => {
       view: {
         tabs: [
           {
-            id: 'review',
+            id: 'compare',
             label: 'Review',
             layout: 'stack',
             panels: [{ source: 'output', outputId: 'rewritten' }, { source: 'input' }],
@@ -591,9 +616,11 @@ describe('one durable transformation path', () => {
         onQueued={vi.fn()}
       />
     )
-    expect(screen.queryByText('Original')).not.toBeInTheDocument()
+    expect(screen.getByText('Original')).toBeInTheDocument()
+    expect(screen.getByTestId('extension-result-split')).toHaveAttribute('data-layout', 'split')
     const user = userEvent.setup()
     await chooseResultOption(user, 'Result layout', 'Review')
+    expect(screen.getByTestId('extension-result-split')).toHaveAttribute('data-layout', 'stack')
     expect(screen.getByText('Original')).toBeInTheDocument()
     expect(screen.getByText('Result')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Compare' })).toHaveAttribute('aria-pressed', 'true')
@@ -634,10 +661,8 @@ describe('one durable transformation path', () => {
         onQueued={vi.fn()}
       />
     )
-    const user = userEvent.setup()
-    await chooseComparison(user)
     const container = screen.getByTestId('extension-result-split')
-    const divider = screen.getByRole('separator', { name: 'Resize original and result' })
+    const divider = await screen.findByRole('separator', { name: 'Resize original and result' })
     Object.defineProperty(container, 'getBoundingClientRect', {
       value: () => ({ left: 100, width: 800 }),
     })
