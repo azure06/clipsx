@@ -157,9 +157,10 @@ technical identity. All captured representations remain available, and switching
 views never changes the ordinary original-copy policy. Results places its searchable newest-run-first picker and Copy on one row. Preview/Compare sits beside the workspace tabs: Preview shows the selected output; Compare adds the original. The options menu groups selected-output choices (output, formatted/source display, layout and Paste) separately from run actions (Run again, promotion, details and confirmed deletion). Choices appear only when applicable; extension-declared layouts remain available. Copy/Paste target the selected output.
 Manual runs select their pending result only while the original navigation intent
 is still current. Background jobs and late completions never select a tab or move
-keyboard focus. Result-only is the initial layout, with optional comparison and
-extension-declared layouts. Copy/paste target the selected named output. Save as
-new clip retains the run's outputs together using the existing promotion contract.
+keyboard focus. Each run opens in its saved default view (`compare` or
+`result_only`, falling back to Preview). Changing the view while reviewing a
+run survives status updates and leaves the setup unchanged. Save as new clip
+retains the run's outputs together using the existing promotion contract.
 
 The contextual Transform menu uses ordinary setup availability, not special
 quick-action metadata. Complete built-in and saved setups can run directly;

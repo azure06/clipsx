@@ -19,7 +19,7 @@ import {
   Info,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { copyClipboardOutput, pasteClipboardOutput } from '../../shared/clipboardOutput'
 import type { ClipPresentation, RenderModel } from '../../shared/types/v2'
 import { useTheme } from '../../shared/hooks/useTheme'
@@ -147,76 +147,50 @@ export function ExtensionResultTab({
   const [raw, setRaw] = useState(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const { t } = useTranslation()
-  const presentations = useMemo(() => {
-    const views = job.view?.tabs.length
-      ? job.view.tabs.map(tab => ({
-          id: tab.id,
-          displayName: tab.label,
-          layout: tab.layout,
-          panels: tab.panels.map(panel =>
-            panel.source === 'input'
-              ? panel
-              : {
-                  source: 'output' as const,
-                  ordinal:
-                    job.outputs.find(output => output.outputId === panel.outputId)?.ordinal ?? 0,
-                }
-          ),
-        }))
-      : [
-          {
-            id: 'result',
-            displayName: t('desktopUi.result'),
-            layout: 'single' as const,
-            panels: [{ source: 'output' as const, ordinal }],
-          },
-          {
-            id: 'compare',
-            displayName: t('desktopUi.compare'),
-            layout: 'split' as const,
-            panels: [{ source: 'input' as const }, { source: 'output' as const, ordinal }],
-          },
-        ]
-    if (job.view?.tabs.length)
-      views.push({
-        id: 'host-result',
-        displayName: t('resultWorkspace.preview'),
-        layout: 'single',
-        panels: [{ source: 'output', ordinal }],
-      })
-    if (job.view?.tabs.length)
-      views.push({
-        id: 'host-compare',
-        displayName: t('desktopUi.compare'),
-        layout: 'split',
-        panels: [{ source: 'input' }, { source: 'output', ordinal }],
-      })
-    return views
-  }, [job.view, job.outputs, ordinal, t])
-  const initialView = () =>
-    presentations.find(view => view.id === 'host-result')?.id ??
-    presentations.find(view => view.id === 'result')?.id ??
-    presentations.find(view => view.layout === 'single')?.id ??
-    presentations[0]!.id
-  const [viewId, setViewId] = useState(initialView)
-  const view = presentations.find(item => item.id === viewId) ?? presentations[0]!
-  const needsInput = view.panels.some(panel => panel.source === 'input')
-  const changeMode = useCallback(
-    (mode: 'preview' | 'compare') =>
-      setViewId(
-        mode === 'compare'
-          ? job.view?.tabs.length
-            ? 'host-compare'
-            : 'compare'
-          : job.view?.tabs.length
-            ? 'host-result'
-            : 'result'
-      ),
-    [job.view?.tabs.length]
+  // ClipPreview keys this tab by job ID. Refreshing the same run must preserve
+  // the user's choice, even when a pending job receives its outputs.
+  const [viewId, setViewId] = useState<string>(
+    job.defaultView === 'compare' ? 'compare' : 'preview'
   )
+  const presentations = useMemo(() => {
+    const selected = { source: 'output' as const, ordinal }
+    return [
+      ...(job.view?.tabs ?? []).map(tab => ({
+        id: `extension:${tab.id}`,
+        displayName: tab.label,
+        layout: tab.layout,
+        panels: tab.panels.map(panel =>
+          panel.source === 'input'
+            ? panel
+            : {
+                source: 'output' as const,
+                ordinal:
+                  job.outputs.find(output => output.outputId === panel.outputId)?.ordinal ?? 0,
+              }
+        ),
+      })),
+      {
+        id: 'preview',
+        displayName: t('resultWorkspace.preview'),
+        layout: 'single' as const,
+        panels: [selected],
+      },
+      {
+        id: 'compare',
+        displayName: t('desktopUi.compare'),
+        layout: 'split' as const,
+        panels: [{ source: 'input' as const }, selected],
+      },
+    ]
+  }, [job.view, job.outputs, ordinal, t])
+  const view =
+    presentations.find(item => item.id === viewId) ??
+    presentations.find(item => item.id === 'preview')!
+  const needsInput = view.panels.some(panel => panel.source === 'input')
+  const mode = needsInput ? 'compare' : 'preview'
   useEffect(() => {
-    onDisplayControls?.({ mode: needsInput ? 'compare' : 'preview', onChange: changeMode })
-  }, [needsInput, changeMode, onDisplayControls])
+    onDisplayControls?.({ mode, onChange: setViewId })
+  }, [mode, onDisplayControls])
   useEffect(() => () => onDisplayControls?.(null), [onDisplayControls])
   const [ratio, setRatio] = useState(() => {
     const stored = Number(localStorage.getItem('clipsx.transformCompareRatio'))
@@ -405,7 +379,7 @@ export function ExtensionResultTab({
             </Button>
           )}
           {!onDisplayControls && job.status === 'completed' && job.outputs.length > 0 && (
-            <ResultViewToggle mode={needsInput ? 'compare' : 'preview'} onChange={changeMode} />
+            <ResultViewToggle mode={mode} onChange={setViewId} />
           )}
           {job.status === 'completed' && job.outputs.length > 0 && (
             <>
@@ -464,8 +438,7 @@ export function ExtensionResultTab({
                             onSelect={() => {
                               setOrdinal(item.ordinal)
                               setRaw(false)
-                              if (job.view?.tabs.length)
-                                setViewId(needsInput ? 'host-compare' : 'host-result')
+                              setViewId(mode)
                             }}
                           >
                             <span className="w-3">
@@ -506,7 +479,7 @@ export function ExtensionResultTab({
                       </DropdownMenuSubTrigger>
                       <DropdownMenuSubContent>
                         {presentations
-                          .filter(item => item.id !== 'host-compare')
+                          .filter(item => item.id !== 'compare')
                           .map(item => (
                             <DropdownMenuItem
                               key={item.id}
@@ -516,9 +489,7 @@ export function ExtensionResultTab({
                               <span className="w-3">
                                 {view.id === item.id && <Check size={12} />}
                               </span>
-                              {item.id === 'host-result'
-                                ? t('resultWorkspace.preview')
-                                : item.displayName}
+                              {item.displayName}
                             </DropdownMenuItem>
                           ))}
                       </DropdownMenuSubContent>

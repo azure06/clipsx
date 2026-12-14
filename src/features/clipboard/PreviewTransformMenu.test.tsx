@@ -32,22 +32,22 @@ it('runs a complete older extension setup with one click, using its assessed sou
   const user = userEvent.setup(),
     p = props()
   p.transformers[0]!.setups[0]!.copyAs = undefined
+  p.transformers[0]!.setups[0]!.defaultView = 'compare'
   render(<PreviewTransformMenu {...p} />)
   await user.click(screen.getByRole('button', { name: 'Transform' }))
   await user.click(screen.getByRole('menuitem', { name: /Table to CSV/ }))
   await waitFor(() => expect(p.onQueued).toHaveBeenCalledWith('new-job', 7))
-  expect(
-    state.invoke.mock.calls.find(
-      ([command]) => command === 'enqueue_extension_transform'
-    )?.[1] as unknown
-  ).toMatchObject({
+  const payload: unknown = state.invoke.mock.calls.find(
+    ([command]) => command === 'enqueue_extension_transform'
+  )?.[1]
+  expect(payload).not.toHaveProperty('request.defaultView')
+  expect(payload).toMatchObject({
     request: {
       clipId: 'clip-1',
       sourceId: 'html',
       parameters: { operation: 'csv' },
       setupId: null,
       invocationToken: null,
-      defaultView: 'result_only',
     },
   })
   expect(state.invoke.mock.calls.some(([command]) => command === 'execute_clipboard_output')).toBe(
