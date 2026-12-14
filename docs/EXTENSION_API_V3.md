@@ -336,8 +336,12 @@ accept or reject that output. A rejection can explain that the preceding model
 response reached its output limit. None of these errors authorize replay of a
 confirmed or uncertain external write.
 
-Outputs reuse artifact text and managed-file storage. Copy and Paste reconstruct
-the complete output bundle. Binary previews use opaque host URLs. Promotion
+Outputs reuse artifact text and managed-file storage. Results Copy and Paste use
+the selected output regardless of the preview mode. At write time the host
+offers Markdown source as both Markdown and plain text alongside sanitized
+HTML. HTML results offer sanitized HTML and visible text. The receiving app
+chooses among supported formats. These extra formats are transient and leave
+stored outputs intact. Binary previews use opaque host URLs. Promotion
 creates a separate canonical clip with provenance in one transaction and
 accepts an idempotency key. Source deletion cascades through unfinished work
 and attached artifacts; completed bytes survive package removal.

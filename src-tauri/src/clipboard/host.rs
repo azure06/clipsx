@@ -556,6 +556,7 @@ unsafe fn write_macos_formats(reps: &[CapturedRepresentation]) -> Result<()> {
             .or(match rep.canonical_mime_type.as_deref() {
                 Some("text/plain") => Some("public.utf8-plain-text"),
                 Some("text/html") => Some("public.html"),
+                Some("text/markdown") => Some("net.daringfireball.markdown"),
                 Some("text/rtf") => Some("public.rtf"),
                 Some("image/png") => Some("public.png"),
                 Some("image/jpeg") => Some("public.jpeg"),
@@ -1005,6 +1006,7 @@ fn x11_writeback_allowed(target: &str) -> bool {
         "text/plain"
             | "UTF8_STRING"
             | "text/html"
+            | "text/markdown"
             | "text/rtf"
             | "application/rtf"
             | "text/uri-list"
@@ -1557,28 +1559,18 @@ unsafe fn write_windows_formats(reps: &[CapturedRepresentation]) -> Result<()> {
     let mut written = 0;
     for rep in ordered_write_representations(reps, "windows") {
         match &rep.payload {
-            CapturedPayload::Text(value)
-                if rep.canonical_mime_type.as_deref() == Some("text/plain") =>
-            {
-                let bytes = windows_unicode_text_bytes(value);
-                if set_windows_format(13, &bytes) {
-                    written += 1
-                }
-            }
-            CapturedPayload::Text(value)
-                if rep.canonical_mime_type.as_deref() == Some("text/html") =>
-            {
-                let wrapped = windows_html_wrapper(value);
-                let format = register_windows_format("HTML Format");
-                if set_windows_format(format, &windows_registered_text_bytes(&wrapped)) {
-                    written += 1
-                }
-            }
-            CapturedPayload::Text(value)
-                if rep.canonical_mime_type.as_deref() == Some("text/rtf") =>
-            {
-                let format = register_windows_format("Rich Text Format");
-                if set_windows_format(format, &windows_registered_text_bytes(value)) {
+            CapturedPayload::Text(value) => {
+                let (format, bytes) = match rep.canonical_mime_type.as_deref() {
+                    Some("text/plain") => (13, windows_unicode_text_bytes(value)),
+                    Some(mime) => {
+                        let Some((name, bytes)) = windows_registered_text(mime, value) else {
+                            continue;
+                        };
+                        (register_windows_format(name), bytes)
+                    }
+                    None => continue,
+                };
+                if set_windows_format(format, &bytes) {
                     written += 1
                 }
             }
@@ -1617,7 +1609,6 @@ unsafe fn write_windows_formats(reps: &[CapturedRepresentation]) -> Result<()> {
                     }
                 }
             }
-            _ => {}
         }
     }
     if written == 0 {
@@ -1667,10 +1658,15 @@ fn windows_unicode_text_bytes(value: &str) -> Vec<u8> {
         .collect()
 }
 #[cfg(target_os = "windows")]
-fn windows_registered_text_bytes(value: &str) -> Vec<u8> {
-    let mut bytes = value.as_bytes().to_vec();
+fn windows_registered_text(mime: &str, text: &str) -> Option<(&'static str, Vec<u8>)> {
+    let (name, mut bytes) = match mime {
+        "text/html" => ("HTML Format", windows_html_wrapper(text).into_bytes()),
+        "text/rtf" => ("Rich Text Format", text.as_bytes().to_vec()),
+        "text/markdown" => ("text/markdown", text.as_bytes().to_vec()),
+        _ => return None,
+    };
     bytes.push(0);
-    bytes
+    Some((name, bytes))
 }
 #[cfg(target_os = "windows")]
 fn windows_hdrop_bytes(files: &[String]) -> Vec<u8> {
@@ -1900,6 +1896,19 @@ mod tests {
     }
     #[cfg(target_os = "windows")]
     #[test]
+    fn registered_markdown_is_utf8_source_and_html_uses_native_offsets() {
+        let markdown = "**雪**";
+        let (name, bytes) = windows_registered_text("text/markdown", markdown).unwrap();
+        assert_eq!(name, "text/markdown");
+        assert_eq!(bytes, "**雪**\0".as_bytes());
+        let (name, bytes) = windows_registered_text("text/html", "<strong>雪</strong>").unwrap();
+        assert_eq!(name, "HTML Format");
+        assert_eq!(parse_windows_html(&bytes), "<strong>雪</strong>");
+        assert!(windows_registered_text("text/csv", markdown).is_none());
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
     fn html_wrapper_offsets_select_the_fragment() {
         let fragment = "<b>hello 雪</b>";
         let wrapped = windows_html_wrapper(fragment);
@@ -1917,7 +1926,7 @@ mod tests {
         assert_eq!(std::str::from_utf8(&bytes[start..end]).unwrap(), fragment);
         assert_eq!(parse_windows_html(bytes), fragment);
         assert_eq!(parse_windows_html(fragment.as_bytes()), fragment);
-        let terminated = windows_registered_text_bytes(&wrapped);
+        let (_, terminated) = windows_registered_text("text/html", fragment).unwrap();
         assert_eq!(terminated.last(), Some(&0));
         assert_eq!(
             parse_windows_html(&terminated[..terminated.len() - 1]),

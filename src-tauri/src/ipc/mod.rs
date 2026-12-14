@@ -1869,6 +1869,7 @@ async fn extension_bridge(
                     disposition: output::ClipboardOutputDisposition::Copy,
                     source: output::ClipboardOutputSource::LiteralText {
                         text,
+                        html: None,
                         source_clip_id: Some(clip_id),
                     },
                 },

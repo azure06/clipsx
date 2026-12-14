@@ -39,6 +39,7 @@ pub enum ClipboardOutputSource {
     LiteralText {
         text: String,
         source_clip_id: Option<String>,
+        html: Option<String>,
     },
 }
 
@@ -83,21 +84,89 @@ async fn resolve_source(
         ClipboardOutputSource::LiteralText {
             text,
             source_clip_id,
+            ..
         } => (
             vec![plain_text_representation(text.clone())],
             source_clip_id.clone(),
         ),
     };
-    Ok((
-        with_portable_plain_text_companion(representations),
-        source_clip_id,
-    ))
+    Ok((output_formats(source, representations), source_clip_id))
 }
 
-/// Platforms expose standard plain text but no portable Markdown, CSV, JSON,
-/// YAML, TOML, or TypeScript clipboard identity. Keep their typed
-/// representation intact and append an identical plain-text companion only at
-/// the write boundary, where native wrappers are regenerated anyway.
+/// Compose transient formats once for both Copy and Paste. Original clips keep
+/// their captured representations, regardless of which view is on screen.
+fn output_formats(
+    source: &ClipboardOutputSource,
+    mut representations: Vec<CapturedRepresentation>,
+) -> Vec<CapturedRepresentation> {
+    use crate::contributions::sanitize_clipboard_html;
+    let html = match source {
+        ClipboardOutputSource::LiteralText { html, .. } => {
+            html.as_deref().map(sanitize_clipboard_html)
+        }
+        ClipboardOutputSource::Derived { .. } | ClipboardOutputSource::DerivedOutput { .. } => {
+            let mut has_html = false;
+            let mut markdown = None;
+            let mut plain = None;
+            let single = representations.len() == 1;
+            for rep in &mut representations {
+                let CapturedPayload::Text(text) = &mut rep.payload else {
+                    continue;
+                };
+                match rep.canonical_mime_type.as_deref() {
+                    Some("text/html") => {
+                        *text = sanitize_clipboard_html(text);
+                        has_html = true;
+                        if single {
+                            plain = Some(crate::text::html_visible_text(text));
+                        }
+                    }
+                    Some("text/markdown") if markdown.is_none() => markdown = Some(text.as_str()),
+                    _ => {}
+                }
+            }
+            let generated = markdown.filter(|_| !has_html).map(markdown_html);
+            if let Some(text) = plain {
+                representations.push(plain_text_representation(text));
+            }
+            generated
+        }
+        _ => None,
+    };
+    if let (Some(html), Some(first)) = (
+        html.filter(|value| !value.is_empty()),
+        representations.first(),
+    ) {
+        representations.insert(
+            0,
+            CapturedRepresentation {
+                format_key: "mime:text/html".into(),
+                canonical_mime_type: Some("text/html".into()),
+                native_type: None,
+                platform: first.platform.clone(),
+                capture_priority: 0,
+                payload: CapturedPayload::Text(html),
+            },
+        );
+    }
+    with_portable_plain_text_companion(representations)
+}
+
+fn markdown_html(markdown: &str) -> String {
+    use pulldown_cmark::{html, Event, Options, Parser};
+    let options =
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let events = Parser::new_ext(markdown, options).map(|event| match event {
+        Event::Html(raw) | Event::InlineHtml(raw) => Event::Text(raw),
+        Event::TaskListMarker(checked) => Event::Text(if checked { "[x] " } else { "[ ] " }.into()),
+        other => other,
+    });
+    let mut fragment = String::new();
+    html::push_html(&mut fragment, events);
+    crate::contributions::sanitize_clipboard_html(&fragment)
+}
+
+/// Typed source formats keep the exact source as their plain-text fallback.
 fn with_portable_plain_text_companion(
     mut representations: Vec<CapturedRepresentation>,
 ) -> Vec<CapturedRepresentation> {
@@ -202,6 +271,7 @@ mod tests {
                 source: ClipboardOutputSource::LiteralText {
                     text: "#FF0040".into(),
                     source_clip_id: Some("clip-1".into()),
+                    html: None,
                 },
             }
         );
@@ -216,6 +286,66 @@ mod tests {
             capture_priority: 10,
             payload: CapturedPayload::Text(text.into()),
         }
+    }
+
+    #[test]
+    fn derived_markdown_offers_safe_html_and_exact_source_once() {
+        let source = ClipboardOutputSource::DerivedOutput {
+            job_id: "job".into(),
+            ordinal: 0,
+        };
+        let markdown = "| Person | Task |\n| --- | --- |\n| **雪** | A & B |\n\n[Link](https://example.org) [bad](javascript:alert) <b>literal</b>";
+        let output = output_formats(&source, vec![typed_text("text/markdown", markdown)]);
+        assert_eq!(output.len(), 3);
+        assert_eq!(output[0].canonical_mime_type.as_deref(), Some("text/html"));
+        let CapturedPayload::Text(html) = &output[0].payload else {
+            panic!()
+        };
+        assert!(html.contains("<table>") && html.contains("<th>Person</th>"));
+        assert!(html.contains("<td><strong>雪</strong></td>"));
+        assert!(html.contains("A &amp; B") && html.contains("&lt;b&gt;literal&lt;/b&gt;"));
+        assert!(html.contains("href=\"https://example.org\""));
+        assert!(!html.contains("javascript:"));
+        for (rep, mime) in output[1..].iter().zip(["text/markdown", "text/plain"]) {
+            assert_eq!(rep.canonical_mime_type.as_deref(), Some(mime));
+            assert!(matches!(&rep.payload, CapturedPayload::Text(value) if value == markdown));
+        }
+    }
+
+    #[test]
+    fn derived_html_and_rendered_selections_share_sanitization() {
+        let fragment = "<strong onclick='bad()'>Hi &amp; bye</strong><script>bad()</script>";
+        let source = ClipboardOutputSource::Derived {
+            job_id: "job".into(),
+        };
+        let output = output_formats(&source, vec![typed_text("text/html", fragment)]);
+        assert_eq!(output.len(), 2);
+        assert!(matches!(&output[1].payload, CapturedPayload::Text(value) if value == "Hi & bye"));
+        let selection = ClipboardOutputSource::LiteralText {
+            text: "Hi".into(),
+            source_clip_id: None,
+            html: Some(fragment.into()),
+        };
+        let selected = output_formats(&selection, vec![plain_text_representation("Hi".into())]);
+        assert_eq!(selected.len(), 2);
+        assert!(matches!(&selected[1].payload, CapturedPayload::Text(value) if value == "Hi"));
+        for reps in [&output, &selected] {
+            assert!(
+                matches!(&reps[0].payload, CapturedPayload::Text(value) if value == "<strong>Hi &amp; bye</strong>")
+            );
+        }
+        let bundle = output_formats(
+            &source,
+            vec![
+                typed_text("text/markdown", "**a**"),
+                typed_text("text/html", fragment),
+                typed_text("text/plain", "given"),
+            ],
+        );
+        assert_eq!(bundle.len(), 3);
+        assert!(matches!(&bundle[2].payload, CapturedPayload::Text(value) if value == "given"));
+        let plain = output_formats(&source, vec![typed_text("text/plain", "**literal**")]);
+        assert_eq!(plain.len(), 1);
     }
 
     #[test]
@@ -352,6 +482,7 @@ mod tests {
             ClipboardOutputSource::LiteralText {
                 text: "#FF0040".into(),
                 source_clip_id: Some(clip_id.clone()),
+                html: None,
             },
         ];
         let mut adapter = RecordingAdapter::default();

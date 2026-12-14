@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { guardPreviewSelectionCopy } from './previewSelectionCopy'
-import { copyLiteralText } from './clipboardOutput'
-vi.mock('./clipboardOutput', () => ({ copyLiteralText: vi.fn(() => Promise.resolve()) }))
+import { invoke } from '@tauri-apps/api/core'
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(() => Promise.resolve()) }))
 let dispose = () => {}
 beforeEach(() => vi.clearAllMocks())
 afterEach(() => {
@@ -28,11 +28,59 @@ function copy(target: EventTarget) {
   target.dispatchEvent(event)
   return event
 }
-it('copies selected formatted text through native plain-text output', () => {
+function expectCopy(text: string, html?: string) {
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('execute_clipboard_output', {
+    request: {
+      disposition: 'copy',
+      source: { kind: 'literal_text', text, sourceClipId: 'clip', ...(html ? { html } : {}) },
+    },
+  })
+}
+function selectRange(element: Element, start = 0, end = element.textContent.length) {
+  const document = element.ownerDocument
+  const range = document.createRange()
+  range.setStart(element.firstChild!, start)
+  range.setEnd(element.firstChild!, end)
+  const selection = document.getSelection()!
+  selection.removeAllRanges()
+  selection.addRange(range)
+}
+it('keeps unmarked source views plain even with styling', () => {
   const { root } = setup()
-  selection(document, root.firstChild!)
+  selectRange(root.firstElementChild!)
   expect(copy(root.firstChild!).defaultPrevented).toBe(true)
-  expect(copyLiteralText).toHaveBeenCalledWith('Selected text', 'clip')
+  expectCopy('Selected text')
+})
+it('preserves bold formatting for a partial selection without copying the surrounding words', () => {
+  const { root } = setup()
+  root.setAttribute('data-rich-preview', '')
+  selectRange(root.firstElementChild!, 1, 6)
+  expect(copy(root.firstChild!).defaultPrevented).toBe(true)
+  expectCopy('elect', '<strong>elect</strong>')
+})
+it('keeps the table structure around selected cells and omits unselected rows', () => {
+  const { root } = setup()
+  root.innerHTML =
+    '<div data-rich-preview><table><tbody><tr><td>A</td><td>B</td></tr><tr><td>C</td></tr></tbody></table></div>'
+  const range = document.createRange()
+  range.selectNodeContents(root.querySelector('tr')!)
+  document.getSelection()!.removeAllRanges()
+  document.getSelection()!.addRange(range)
+  copy(root)
+  expectCopy('AB', '<table><tbody><tr><td>A</td><td>B</td></tr></tbody></table>')
+})
+it('falls back to visible text if a cloned range includes hidden content', () => {
+  const { root } = setup()
+  root.setAttribute('data-rich-preview', '')
+  root.innerHTML = '<b>A</b><span style="display:none">extra</span><b>B</b>'
+  const range = document.createRange()
+  range.selectNodeContents(root)
+  const selected = document.getSelection()!
+  selected.removeAllRanges()
+  selected.addRange(range)
+  vi.spyOn(selected, 'toString').mockReturnValue('AB')
+  copy(root)
+  expectCopy('AB')
 })
 it('leaves empty selections and selections outside the preview alone', () => {
   const { root } = setup()
@@ -40,7 +88,7 @@ it('leaves empty selections and selections outside the preview alone', () => {
   expect(copy(root).defaultPrevented).toBe(false)
   selection(document, document.body)
   expect(copy(root).defaultPrevented).toBe(false)
-  expect(copyLiteralText).not.toHaveBeenCalled()
+  expect(invoke).not.toHaveBeenCalled()
 })
 it('uses the selected substring in an editable field', () => {
   const { root } = setup()
@@ -49,24 +97,26 @@ it('uses the selected substring in an editable field', () => {
   root.append(input)
   input.setSelectionRange(7, 15)
   expect(copy(input).defaultPrevented).toBe(true)
-  expect(copyLiteralText).toHaveBeenCalledWith('selected', 'clip')
+  expectCopy('selected')
 })
 it('handles same-origin HTML frames and removes listeners on cleanup', () => {
   const { root } = setup()
   const frame = document.createElement('iframe')
+  frame.setAttribute('data-rich-preview', '')
   root.append(frame)
   frame.dispatchEvent(new Event('load'))
   const body = frame.contentDocument!.body
-  selection(frame.contentDocument!, body, 'HTML selection')
+  body.innerHTML = '<em>HTML selection</em>'
+  selectRange(body.firstElementChild!)
   expect(copy(body).defaultPrevented).toBe(true)
-  expect(copyLiteralText).toHaveBeenCalledWith('HTML selection', 'clip')
+  expectCopy('HTML selection', '<em>HTML selection</em>')
   dispose()
   expect(copy(body).defaultPrevented).toBe(false)
 })
 it('reports a failed native copy', async () => {
   const { root, failure } = setup()
   selection(document, root)
-  vi.mocked(copyLiteralText).mockRejectedValueOnce(new Error('clipboard unavailable'))
+  vi.mocked(invoke).mockRejectedValueOnce(new Error('clipboard unavailable'))
   copy(root)
   await vi.waitFor(() => expect(failure).toHaveBeenCalledOnce())
 })

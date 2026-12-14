@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ClipPresentation, RenderModel } from '../../shared/types/v2'
 import { RenderModelView } from './RenderModelView'
+import { guardPreviewSelectionCopy } from '../../shared/previewSelectionCopy'
 import { renderModelText } from './presentationModel'
 import { invoke } from '@tauri-apps/api/core'
 import { artifactFileUrl, managedAssetUrl } from '../../shared/utils/assetUrl'
@@ -59,6 +60,37 @@ afterEach(() => {
 })
 
 describe('RenderModelView', () => {
+  it('copies a rendered Markdown table as a selection through the shared output command', () => {
+    const markdown = '| Name | Status |\n| --- | --- |\n| Ada | **Ready** |'
+    const { container } = render(
+      <RenderModelView presentation={presentation({ kind: 'markdown', markdown })} />
+    )
+    const dispose = guardPreviewSelectionCopy(container, 'clip-1', vi.fn())
+    const table = screen.getByRole('table')
+    const range = document.createRange()
+    range.selectNodeContents(table)
+    const selection = document.getSelection()!
+    try {
+      selection.removeAllRanges()
+      selection.addRange(range)
+      fireEvent.copy(table)
+      expect(invoke).toHaveBeenCalledWith('execute_clipboard_output', {
+        request: {
+          disposition: 'copy',
+          source: {
+            kind: 'literal_text',
+            sourceClipId: 'clip-1',
+            text: selection.toString(),
+            html: expect.stringMatching(/<table\b.*<strong>Ready<\/strong>.*<\/table>/s) as unknown,
+          },
+        },
+      })
+    } finally {
+      selection.removeAllRanges()
+      dispose()
+    }
+  })
+
   it('uses the isolated renderer for explicit Mermaid fences and keeps other code blocks', () => {
     const markdown = '# Plan\n\n```mermaid\nflowchart LR\nA --> B\n```\n\n```txt\nexample\n```'
     render(<RenderModelView presentation={presentation({ kind: 'markdown', markdown })} />)
@@ -232,6 +264,7 @@ describe('RenderModelView', () => {
       />
     )
     const html = screen.getByTitle('HTML preview')
+    expect(html).toHaveAttribute('data-rich-preview')
     expect(html).toHaveAttribute('sandbox', 'allow-same-origin')
     expect(html.getAttribute('srcdoc')).toContain('data-clipsx-preview-theme')
     expect(html.getAttribute('srcdoc')).toContain('<p>safe</p>')
@@ -245,6 +278,7 @@ describe('RenderModelView', () => {
       />
     )
     expect(screen.getByTitle('Rich text preview')).toHaveAttribute('sandbox', 'allow-same-origin')
+    expect(screen.getByTitle('Rich text preview')).toHaveAttribute('data-rich-preview')
   })
 
   it('uses the shared themed scroll owner for semantic previews', () => {

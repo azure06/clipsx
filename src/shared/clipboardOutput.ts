@@ -19,10 +19,11 @@ export function pasteClipboardOutput(source: ClipboardOutputSource): Promise<voi
   return executeClipboardOutput('paste', source)
 }
 
-export function copyLiteralText(text: string, sourceClipId?: string): Promise<void> {
+export function copyLiteralText(text: string, sourceClipId?: string, html?: string): Promise<void> {
   return copyClipboardOutput({
     kind: 'literal_text',
     text,
+    ...(html ? { html } : {}),
     ...(sourceClipId ? { sourceClipId } : {}),
   })
 }

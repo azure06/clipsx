@@ -1081,7 +1081,7 @@ const MarkdownView = memo(function MarkdownView({
 
   return (
     <div className={`${SCROLL_AREA} px-4 py-4`}>
-      <div className="space-y-4">
+      <div className="space-y-4" data-rich-preview>
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
           {markdown}
         </ReactMarkdown>
@@ -1168,6 +1168,7 @@ export const RenderModelView = memo(function RenderModelView({
     case 'html':
       return model.sanitizedHtml ? (
         <iframe
+          data-rich-preview
           allowTransparency={true}
           className="h-full min-h-56 w-full"
           sandbox="allow-same-origin"
@@ -1183,6 +1184,7 @@ export const RenderModelView = memo(function RenderModelView({
     case 'rich_text':
       return model.sanitizedHtml ? (
         <iframe
+          data-rich-preview
           allowTransparency={true}
           className="h-full min-h-56 w-full"
           sandbox="allow-same-origin"
